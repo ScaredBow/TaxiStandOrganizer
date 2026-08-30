@@ -156,7 +156,9 @@ public partial class CurbsidePickupSuppressionSystem : GameSystemBase
             return;
         }
 
-        bool enabled = setting.Enabled && setting.PreferTaxiStands && setting.PickupRadiusMeters > 0;
+        bool enabled = setting.Enabled
+            && setting.PreferTaxiStands
+            && TaxiStandPolicy.IsSupportedPickupRadius(setting.PickupRadiusMeters);
         bool taxiAvailabilityPass = _resourceAvailabilitySystem.appliedResource == AvailableResource.Taxi;
         if (!taxiAvailabilityPass)
         {

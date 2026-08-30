@@ -23,6 +23,8 @@ Use a disposable copy of a city and enable detailed logging while diagnosing fai
 | Stand embedded in Train Terminus | Stand is detected and nearby curb transitions are protected | Not run | — |
 | Several stands overlap | Curb transition is disabled once; no repeated request loop | Not run | — |
 | Stand deleted while game runs | Its catchment disappears after the next refresh; other stands continue | Not run | — |
+| Add/move/delete a stand or change the radius while an unassigned call is entering the handoff window | Catchment membership is authoritative before request consumption; no curb call slips through and no citizen is cancelled against stale membership | Not run | Instrument the curb and pending-system frame/order |
+| Repeated vanilla taxi-availability refresh cycles | Protected curb transitions remain suppressed after every cycle; outside lanes retain vanilla state | Not run | Record `appliedResource`, graph-action enqueue, and visible route results |
 | Queue below soft limit | Starting fee equals baseline | Not run | — |
 | Queue halfway to hard limit | Fee signal is approximately halfway to configured maximum | Not run | — |
 | Queue at/above hard limit | Fee signal is capped; it never compounds | Not run | — |
@@ -33,8 +35,11 @@ Use a disposable copy of a city and enable detailed logging while diagnosing fai
 | Redraw a road without changing total lane count | Structural version changes and catchments reconcile | Not run | — |
 | Save and reload under pressure | Baseline remains stable; fee does not compound | Not run | — |
 | Simulation at 1×, 2×, 4× | No stranded passengers or duplicate requests | Not run | — |
+| Citizen re-plans after the 1.6.0f1 trip/pathfinding-limit changes | No repeated cancel loop; the citizen reaches a stand, chooses another mode, or continues a valid trip | Not run | — |
+| Taxi route encounters legal and illegal U-turn opportunities | No new U-turn loop or access-road blockage is introduced by the 1.6.0f1 cost changes | Not run | — |
 | No taxi depot/Dispatch Center | Mod remains inert and does not affect other transport | Not run | — |
 | Custom stand without taxi prefab data | Stand is ignored and a diagnostic gap is documented | Not run | — |
+| Large-city performance sample before/after enabling | No sustained simulation slowdown or visible reconciliation hitch outside the agreed measurement tolerance | Not run | Record city population, active lanes/stands, hardware, and frame/simulation timing |
 
 ## Gridlock comparison
 
@@ -47,3 +52,16 @@ For a useful before/after test, keep the road layout, taxi fleet, stand placemen
 - any citizen or taxi that remains stuck after the wave.
 
 Release acceptance requires zero new curb requests inside a recognized stand catchment, no interruption of assigned requests, and no regression outside the catchment.
+
+## Required evidence bundle
+
+For a production candidate, preserve the exact commit and artifact checksum together with:
+
+- the Release build and post-processor output;
+- `Player.log` and `Logs\Modding.log` from load, hotspot testing, save/reload, and disable/removal;
+- the completed table above with game and toolchain versions;
+- before/after congestion counts for both Ferry Terminal and Train Terminus arrival waves;
+- a large-city performance sample, including the number of active taxi stands and protected lanes; and
+- confirmation that the final tested archive contains no game assemblies, saves, logs, or local paths.
+
+Policy tests and source review are supporting evidence only; neither can mark an unexecuted row as passed.

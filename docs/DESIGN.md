@@ -44,6 +44,8 @@ This identifies both standalone taxi stands and stop entities owned by larger tr
 
 The baseline fee and the last value written by the mod are kept separately while pressure is active. This prevents compounding, recognizes external fee changes, survives a save/load made during a surge, and allows exact restoration. When the queue clears—or the feature is disabled—the baseline is restored and the custom component is removed.
 
+Restoration uses a separate ownership query requiring only `TaxiStand` and `TaxiStandFeeBaseline`. It does not require `WaitingPassengers`, because a custom-asset or topology change can remove passenger-count state while the mod-owned fee and its restoration baseline still exist. Such orphaned pressure state is restored on the next pressure-system update.
+
 ## Known boundary
 
 Straight-line minimum distance from the stand to each parking-lane curve defines the catchment. Taxi availability is stored per lane, so a lane that touches the catchment is protected along its full length; an unusually long lane can therefore lose curb pickup outside the nominal circle. This conservative tradeoff preserves the stricter rule that no point inside the circle remains a curb pickup. A stand separated by an impassable barrier could also protect a curb lane that is geographically close but not walkably close. The implementation uses a small spatial grid for efficient lookup and performs a bounded full reconciliation every 1,024 simulation frames so in-place road-geometry edits cannot remain stale indefinitely. A future version should replace straight-line admission with pedestrian path cost after the MVP is verified against real 1.6.0f1 saves.

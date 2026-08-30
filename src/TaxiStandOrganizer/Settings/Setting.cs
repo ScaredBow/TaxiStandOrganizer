@@ -2,6 +2,7 @@ using Colossal.IO.AssetDatabase;
 using Game.Modding;
 using Game.Settings;
 using Game.UI;
+using TaxiStandOrganizer.Policy;
 
 namespace TaxiStandOrganizer.Settings;
 
@@ -25,7 +26,12 @@ public sealed class Setting : ModSetting
     [SettingsUISection(MainSection, BehaviourGroup)]
     public bool PreferTaxiStands { get; set; }
 
-    [SettingsUISlider(min = 25, max = 500, step = 25, scalarMultiplier = 1, unit = Unit.kInteger)]
+    [SettingsUISlider(
+        min = TaxiStandPolicy.MinimumPickupRadiusMeters,
+        max = TaxiStandPolicy.MaximumPickupRadiusMeters,
+        step = 25,
+        scalarMultiplier = 1,
+        unit = Unit.kInteger)]
     [SettingsUISection(MainSection, BehaviourGroup)]
     public int PickupRadiusMeters { get; set; }
 
@@ -65,4 +71,3 @@ public sealed class Setting : ModSetting
         DiagnosticLogging = false;
     }
 }
-

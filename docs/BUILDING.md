@@ -76,6 +76,8 @@ For a local test build:
 
 For a private Paradox Mods upload, use the IDE's official **Publish** action. Keep `AccessLevel` set to `Private`; the first upload supplies the `ModId`. On another account or PC, make sure that account has access to the private item and that its download has completed before activating the playset. Do not make the item public until the complete acceptance matrix passes.
 
+Paradox requires a thumbnail for publishing; this project includes one at `Properties/Thumbnail.png` with provenance in [ARTWORK.md](ARTWORK.md). Do not reuse a binary compiled before a toolchain or SDK update. Paradox's [Spring Cleaning notes](https://www.paradoxinteractive.com/games/cities-skylines-ii/news/patch-notes-spring-cleaning) explicitly required script-mod recompilation after its SDK update, illustrating why every supported game build needs a fresh official-toolchain candidate.
+
 Always test with a new playset and a copy of a save. Local mods are not cloud-synced, while Paradox playsets may sync between devices.
 
 ## Private release gate
@@ -89,4 +91,4 @@ Before distributing even a private candidate:
 - disable, save/reload, and fee/lane restoration are verified on a copied city; and
 - no unresolved conflict remains in the intended playset.
 
-The official workflow is described in Paradox's [Code Modding development diary](https://www.paradoxinteractive.com/games/cities-skylines-ii/modding/dev-diary-3-code-modding).
+The official workflow is described in Paradox's [Code Modding development diary](https://www.paradoxinteractive.com/games/cities-skylines-ii/modding/dev-diary-3-code-modding). A successful compile is only the start: the same exact output must post-process, deploy, load from the intended playset, and pass the copied-save matrix without simulation or serialization errors.

@@ -1,4 +1,4 @@
-name: Policy tests
+name: Source verification
 
 on:
   push:
@@ -14,22 +14,59 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  policy-tests:
-    name: Game-independent policy suite
+  source-verification:
+    name: Source release safeguards
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up .NET 8
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
 
+      - name: Validate check scripts
+        run: |
+          bash -n scripts/*.sh
+          python3 - <<'PY'
+          from pathlib import Path
+
+          for script in sorted(Path("scripts").glob("*.py")):
+              compile(script.read_text(encoding="utf-8"), str(script), "exec")
+              print(f"Validated {script}")
+          PY
+
       - name: Verify version metadata
         run: ./scripts/check-metadata.sh
 
+      - name: Verify source-release hygiene
+        run: python3 scripts/check-repository-hygiene.py
+
+      - name: Verify local documentation links
+        run: python3 scripts/check-doc-links.py
+
+      - name: Parse repository YAML
+        run: |
+          ruby -ryaml -e '
+            Dir["**/*.{yml,yaml}"].each do |path|
+              YAML.load_file(path, aliases: true)
+              puts "Parsed #{path}"
+            end
+          '
+
+      - name: Restore policy project
+        run: dotnet restore tests/TaxiStandOrganizer.PolicyTests/TaxiStandOrganizer.PolicyTests.csproj
+
+      - name: Build policy project with warnings as errors
+        run: dotnet build tests/TaxiStandOrganizer.PolicyTests/TaxiStandOrganizer.PolicyTests.csproj -c Release --no-restore --warnaserror -p:ContinuousIntegrationBuild=true
+
+      - name: Verify policy formatting and analyzers
+        run: dotnet format tests/TaxiStandOrganizer.PolicyTests/TaxiStandOrganizer.PolicyTests.csproj --verify-no-changes --no-restore --verbosity minimal
+
       - name: Run policy checks
-        run: dotnet run --project tests/TaxiStandOrganizer.PolicyTests/TaxiStandOrganizer.PolicyTests.csproj -c Release
+        run: dotnet run --project tests/TaxiStandOrganizer.PolicyTests/TaxiStandOrganizer.PolicyTests.csproj -c Release --no-build

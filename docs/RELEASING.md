@@ -6,6 +6,7 @@ This project distinguishes **source publication** from a **playable mod release*
 
 - Record the exact Cities: Skylines II game build and official Modding Toolchain version.
 - Review upstream patch notes for taxi, resident, pathfinding, ECS, serialization, or modding changes.
+- Recheck the live version on release day. The source target 1.6.0f1 was current in the 2026-08-30 review, but Paradox has already [announced another upcoming update](https://www.paradoxinteractive.com/games/cities-skylines-ii/news/autumn-breeze).
 - Verify compile-sensitive component fields and update ordering against the installed target `Game.dll`.
 - Update the README status, compatibility notes, publish configuration, and changelog together.
 
@@ -33,9 +34,11 @@ Complete every applicable row in [TESTING.md](TESTING.md) on disposable save cop
 - empty versus already-assigned taxi requests;
 - queue pressure below, between, and above thresholds;
 - 1x, 2x, and 4x simulation speeds;
+- citizen re-planning and taxi U-turn behavior affected by the 1.6.0f1 pathfinding changes;
 - save/reload, city switching, road redraw, stand deletion, immediate disable, and safe removal;
 - a baseline run without other simulation mods; and
-- before/after congestion measurements for a repeatable terminal arrival wave.
+- before/after congestion measurements for repeatable Ferry Terminal and Train Terminus arrival waves; and
+- a large-city performance sample that can expose main-thread reconciliation hitches.
 
 Any stranded citizen, interrupted assigned trip, unrestored lane/fee value, save failure, or unexplained simulation error blocks release.
 

@@ -54,7 +54,8 @@ public partial class PendingCurbRideCancellationSystem : GameSystemBase
         bool enabled = setting is not null
             && setting.Enabled
             && setting.PreferTaxiStands
-            && setting.CancelPendingCurbCalls;
+            && setting.CancelPendingCurbCalls
+            && TaxiStandPolicy.IsSupportedPickupRadius(setting.PickupRadiusMeters);
 
         if (!enabled || setting is null)
         {

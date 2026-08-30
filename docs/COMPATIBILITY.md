@@ -20,7 +20,7 @@ Taxi Stand Organizer does not replace a vanilla simulation system and does not u
 |---|---|---|
 | Replaces `ResidentAISystem` or `RideNeederSystem` | System ordering or empty-request handoff may differ | Test carefully; report the exact mod/version |
 | Writes `ParkingLane.m_TaxiAvailability` | Last writer controls the curb transition | Do not combine until an explicit compatibility rule exists |
-| Changes `TaxiStand.m_StartingFee` occasionally | Detected and adopted as the new baseline | Normally safe |
+| Changes `TaxiStand.m_StartingFee` occasionally | Detected and adopted as the new baseline; cleanup preserves newer external writes | Normally safe |
 | Changes taxi-stand fees every frame | Two systems may fight over the value | Disable **Reduce demand at overloaded stands** in one mod |
 | Removes `TransportStop`/prefab data from custom stands | Those stands are not recognized | Custom asset author should retain taxi `TransportStopData` |
 
@@ -39,7 +39,9 @@ Never remove a simulation mod for the first time on the only copy of an importan
 
 | Game build | Official-toolchain compile | In-game matrix | Status |
 |---|---|---|---|
-| 1.6.0f1 | Not run | Not run | Provisional source target only |
+| 1.6.0f1 | Not run | Not run | Current live build as of 2026-08-30; provisional source target only |
 | Any other build | Not run | Not run | Unsupported and unevaluated |
 
-Internal taxi/pathfinding components are not a stable public API. Record an exact successful build and completed acceptance matrix before changing this table to “supported.” Rebuild and repeat every acceptance test after each game or Modding Toolchain update.
+Paradox's [1.6.0f1 announcement](https://store.steampowered.com/news/app/949230/view/699893179027031260) is the latest numbered live patch located in the 2026-08-30 release review. It changed citizen trip/pathfinding limits and U-turn costs, which overlap this mod's cancel-and-replan behavior. Those cases therefore require an exact-version regression, not just a successful compile.
+
+Paradox has also described another update as [upcoming](https://www.paradoxinteractive.com/games/cities-skylines-ii/news/autumn-breeze) without a release date. Recheck the live game and toolchain immediately before building any candidate. Internal taxi/pathfinding components are not a stable public API. Record an exact successful build and completed acceptance matrix before changing this table to “supported,” and repeat every acceptance test after each game or Modding Toolchain update.

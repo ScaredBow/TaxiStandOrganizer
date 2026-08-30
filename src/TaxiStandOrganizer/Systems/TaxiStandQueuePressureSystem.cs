@@ -21,6 +21,7 @@ namespace TaxiStandOrganizer.Systems;
 public partial class TaxiStandQueuePressureSystem : GameSystemBase
 {
     private EntityQuery _taxiStandQuery;
+    private EntityQuery _modifiedStandQuery;
 
     public override int GetUpdateInterval(SystemUpdatePhase phase)
     {
@@ -46,7 +47,23 @@ public partial class TaxiStandQueuePressureSystem : GameSystemBase
             },
         });
 
-        RequireForUpdate(_taxiStandQuery);
+        // Restoration must not depend on WaitingPassengers still existing.
+        // A custom asset or topology edit can remove that component while the
+        // mod-owned baseline and writable TaxiStand fee remain on the entity.
+        _modifiedStandQuery = GetEntityQuery(new EntityQueryDesc
+        {
+            All = new[]
+            {
+                ComponentType.ReadWrite<TaxiStand>(),
+                ComponentType.ReadWrite<TaxiStandFeeBaseline>(),
+            },
+            None = new[]
+            {
+                ComponentType.ReadOnly<Deleted>(),
+                ComponentType.ReadOnly<Destroyed>(),
+                ComponentType.ReadOnly<Temp>(),
+            },
+        });
     }
 
     protected override void OnUpdate()
@@ -64,7 +81,19 @@ public partial class TaxiStandQueuePressureSystem : GameSystemBase
 
         Dependency.Complete();
         bool enabled = setting.Enabled && setting.QueuePressureEnabled;
-        int changed = 0;
+        int changed;
+
+        if (!enabled)
+        {
+            changed = RestoreAllFeesInternal();
+            LogChanges(setting, changed);
+            return;
+        }
+
+        // A baseline without WaitingPassengers can no longer be updated by
+        // the pressure policy. Restore it immediately rather than leaving a
+        // surcharge stranded on a changed/custom stand.
+        changed = RestoreOrphanedFees();
 
         using NativeArray<Entity> stands = _taxiStandQuery.ToEntityArray(Allocator.Temp);
         for (int i = 0; i < stands.Length; i++)
@@ -72,8 +101,7 @@ public partial class TaxiStandQueuePressureSystem : GameSystemBase
             Entity entity = stands[i];
             TaxiStand stand = EntityManager.GetComponentData<TaxiStand>(entity);
             int waiting = EntityManager.GetComponentData<WaitingPassengers>(entity).m_Count;
-            bool pressureRequested = enabled
-                && waiting > setting.SoftQueueLimit
+            bool pressureRequested = waiting > setting.SoftQueueLimit
                 && setting.MaximumCrowdingMarkupPercent > 0;
 
             TaxiStandFeeBaseline baseline;
@@ -104,14 +132,12 @@ public partial class TaxiStandQueuePressureSystem : GameSystemBase
                 baseline.LastAppliedFee = stand.m_StartingFee;
             }
 
-            ushort desired = enabled
-                ? TaxiStandPolicy.ComputeCrowdingFee(
-                    baseline.BaseFee,
-                    waiting,
-                    setting.SoftQueueLimit,
-                    setting.HardQueueLimit,
-                    setting.MaximumCrowdingMarkupPercent)
-                : baseline.BaseFee;
+            ushort desired = TaxiStandPolicy.ComputeCrowdingFee(
+                baseline.BaseFee,
+                waiting,
+                setting.SoftQueueLimit,
+                setting.HardQueueLimit,
+                setting.MaximumCrowdingMarkupPercent);
 
             if (stand.m_StartingFee != desired)
             {
@@ -136,10 +162,7 @@ public partial class TaxiStandQueuePressureSystem : GameSystemBase
             }
         }
 
-        if (setting.DiagnosticLogging && changed > 0)
-        {
-            Mod.Log.Info($"Updated overload protection at {changed} taxi stands.");
-        }
+        LogChanges(setting, changed);
     }
 
     /// <summary>
@@ -149,29 +172,73 @@ public partial class TaxiStandQueuePressureSystem : GameSystemBase
     public void RestoreAllFees()
     {
         Dependency.Complete();
-        using NativeArray<Entity> stands = _taxiStandQuery.ToEntityArray(Allocator.Temp);
+        RestoreAllFeesInternal();
+    }
+
+    private int RestoreAllFeesInternal()
+    {
+        using NativeArray<Entity> stands = _modifiedStandQuery.ToEntityArray(Allocator.Temp);
+        int changed = 0;
+
+        for (int i = 0; i < stands.Length; i++)
+        {
+            if (RestoreFeeAndRemoveBaseline(stands[i]))
+            {
+                changed++;
+            }
+        }
+
+        return changed;
+    }
+
+    private int RestoreOrphanedFees()
+    {
+        using NativeArray<Entity> stands = _modifiedStandQuery.ToEntityArray(Allocator.Temp);
+        int changed = 0;
 
         for (int i = 0; i < stands.Length; i++)
         {
             Entity entity = stands[i];
-            if (!EntityManager.HasComponent<TaxiStandFeeBaseline>(entity))
+            if (!EntityManager.HasComponent<WaitingPassengers>(entity)
+                && RestoreFeeAndRemoveBaseline(entity))
             {
-                continue;
+                changed++;
             }
+        }
 
-            TaxiStandFeeBaseline baseline = EntityManager.GetComponentData<TaxiStandFeeBaseline>(entity);
-            TaxiStand stand = EntityManager.GetComponentData<TaxiStand>(entity);
-            if (stand.m_StartingFee != baseline.BaseFee)
+        return changed;
+    }
+
+    private bool RestoreFeeAndRemoveBaseline(Entity entity)
+    {
+        TaxiStandFeeBaseline baseline = EntityManager.GetComponentData<TaxiStandFeeBaseline>(entity);
+        TaxiStand stand = EntityManager.GetComponentData<TaxiStand>(entity);
+        // Restore only a value we can still identify as our own write. If the
+        // current fee differs from LastAppliedFee, another system changed it
+        // after our last pass and its value must win during cleanup.
+        bool changed = TaxiStandPolicy.ShouldRestoreCrowdingFee(
+            stand.m_StartingFee,
+            baseline.BaseFee,
+            baseline.LastAppliedFee);
+        if (changed)
+        {
+            stand.m_StartingFee = baseline.BaseFee;
+            EntityManager.SetComponentData(entity, stand);
+            if (!EntityManager.HasComponent<PathfindUpdated>(entity))
             {
-                stand.m_StartingFee = baseline.BaseFee;
-                EntityManager.SetComponentData(entity, stand);
-                if (!EntityManager.HasComponent<PathfindUpdated>(entity))
-                {
-                    EntityManager.AddComponent<PathfindUpdated>(entity);
-                }
+                EntityManager.AddComponent<PathfindUpdated>(entity);
             }
+        }
 
-            EntityManager.RemoveComponent<TaxiStandFeeBaseline>(entity);
+        EntityManager.RemoveComponent<TaxiStandFeeBaseline>(entity);
+        return changed;
+    }
+
+    private static void LogChanges(Setting setting, int changed)
+    {
+        if (setting.DiagnosticLogging && changed > 0)
+        {
+            Mod.Log.Info($"Updated overload protection at {changed} taxi stands.");
         }
     }
 }

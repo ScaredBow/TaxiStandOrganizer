@@ -8,6 +8,8 @@ obj/
 artifacts/
 TestResults/
 coverage/
+__pycache__/
+*.py[cod]
 *.user
 *.suo
 *.DotSettings.user

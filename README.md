@@ -14,8 +14,9 @@ Taxi Stand Organizer is an experimental Cities: Skylines II code-mod prototype d
 
 | Check | Status |
 |---|---|
-| Game-independent policy suite | Passing (13/13) |
-| Source and documentation review | Complete for the 0.1 prototype |
+| Game-independent policy suite | Passing (25/25) |
+| Source and documentation review | Complete; release-blocking findings documented |
+| Original product scope | Incomplete: hard stand routing and inbound taxi admission control are not implemented |
 | Official Modding Toolchain Release build | Pending on Windows with the target game installed |
 | In-game acceptance matrix | Pending |
 | Public binary / Paradox Mods release | Not approved; publish configuration remains Private |
@@ -69,6 +70,7 @@ After building, use [docs/TESTING.md](docs/TESTING.md) to test a disposable save
 - [Compatibility and safe removal](docs/COMPATIBILITY.md)
 - [Troubleshooting](docs/TROUBLESHOOTING.md)
 - [Release checklist](docs/RELEASING.md)
+- [Production-readiness record](docs/PRODUCTION_READINESS.md)
 - [Contributing](CONTRIBUTING.md)
 - [Support](SUPPORT.md)
 - [Security policy](SECURITY.md)
