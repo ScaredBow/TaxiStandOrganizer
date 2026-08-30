@@ -18,9 +18,10 @@ For policy tests only, Windows, macOS, and Linux are supported as long as the .N
 ## Build the game mod
 
 1. Update the game and official Modding Toolchain, then restart the IDE if either changed.
-2. Open `TaxiStandOrganizer.sln` in the Visual Studio or Rider instance configured by the toolchain.
-3. Select **Release** and build the `TaxiStandOrganizer` project.
-4. Confirm that compilation, mod post-processing, and local deployment all complete without errors.
+2. Record the output of `dotnet --info` with the private build evidence; this project requires a compiler that honors C# 10, and the official host SDK is not pinned until a compatible version is proven.
+3. Open `TaxiStandOrganizer.sln` in the Visual Studio or Rider instance configured by the toolchain.
+4. Select **Release** and build the `TaxiStandOrganizer` project.
+5. Confirm that compilation, mod post-processing, and local deployment all complete without errors.
 
 The equivalent command, from a Windows shell with the official toolchain available, is:
 
@@ -54,6 +55,18 @@ If the value is empty, points to an old toolchain, or either file is missing:
 
 Do not download a random `Mod.props`, hard-code another developer's path into the project, or add game assemblies as NuGet packages. The official toolchain owns the matching references and post-processing setup.
 
+## Language and framework compatibility
+
+The official 1.6.0f1 toolchain selects .NET Framework 4.8 and C# 9 in
+`Mod.props`. This project uses C# 10 file-scoped namespaces and record structs,
+so its `LangVersion` override intentionally appears **after** both official
+imports. Moving it into the first property group silently lets `Mod.props`
+reset the build to C# 9. The small
+`Compatibility/IsExternalInit.cs` marker supplies the compiler-only type that
+.NET Framework 4.8 lacks for record-generated init accessors; it adds no
+runtime dependency. Both details must be validated by the official Release
+build and should not be removed as cosmetic project cleanup.
+
 ## Run the portable policy tests
 
 From the repository root on any machine with .NET 8:
@@ -62,7 +75,7 @@ From the repository root on any machine with .NET 8:
 dotnet run --project tests/TaxiStandOrganizer.PolicyTests/TaxiStandOrganizer.PolicyTests.csproj
 ```
 
-These tests exercise catchment, pending-call, and queue-pressure decisions without loading game assemblies. A passing run does **not** prove that the game-facing project compiles against `Game.dll`, loads in the simulation, or has correct ECS ordering. Hosted CI therefore runs only this portable suite; it cannot legally or technically build the game project without a privately installed, licensed game and toolchain. Those checks require the Windows build and [in-game acceptance matrix](TESTING.md).
+These tests exercise catchment, pending-call, and queue-pressure decisions without loading game assemblies. A passing run does **not** prove that the game-facing project compiles against `Game.dll`, loads in the simulation, or has correct ECS ordering. Hosted CI runs only portable and source-level suites, including the separate release-evidence harness; it cannot legally or technically build the game project without a privately installed, licensed game and toolchain. Those checks require the Windows build and [in-game acceptance matrix](TESTING.md).
 
 ## Install in a private playset
 

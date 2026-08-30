@@ -80,7 +80,9 @@ must be created by the fixed build that `capture` invokes.
 ## 2. Run the Windows preflight
 
 From the clean repository root, record the exact toolchain version displayed by
-the official tooling and run:
+the official tooling. Also retain a sanitized `dotnet --info` capture beside
+the private bundle for maintainer review; the harness does not currently add
+that host fingerprint to its manifest. Then run:
 
 ```text
 dotnet run --project tools/TaxiStandOrganizer.ReleaseEvidence/TaxiStandOrganizer.ReleaseEvidence.csproj -c Release -- preflight --repo . --toolchain-version "<exact observed toolchain version>"

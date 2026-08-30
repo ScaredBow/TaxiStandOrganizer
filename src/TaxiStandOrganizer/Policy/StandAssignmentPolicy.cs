@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace TaxiStandOrganizer.Policy;
 
@@ -180,7 +181,7 @@ public static class StandAssignmentPolicy
     }
 
     public static StandSelection SelectBestReachableStand(
-        ReadOnlySpan<StandRouteOption> options,
+        IReadOnlyList<StandRouteOption> options,
         uint expectedOperationToken,
         long currentTopologyVersion,
         ulong excludedStandId,
@@ -190,7 +191,7 @@ public static class StandAssignmentPolicy
         bool found = false;
         StandRouteOption best = default;
 
-        for (int i = 0; i < options.Length; i++)
+        for (int i = 0; i < options.Count; i++)
         {
             StandRouteOption candidate = options[i];
             if (candidate.StandId == 0
@@ -218,7 +219,7 @@ public static class StandAssignmentPolicy
     public static CitizenStandDecision Advance(
         in CitizenStandState state,
         in CitizenStandObservation observation,
-        ReadOnlySpan<StandRouteOption> routeOptions,
+        IReadOnlyList<StandRouteOption> routeOptions,
         in CitizenStandPolicyConfig config)
     {
         CitizenStandPolicyConfig safeConfig = Normalize(config);
@@ -437,7 +438,7 @@ public static class StandAssignmentPolicy
     private static CitizenStandDecision AdvanceProbe(
         in CitizenStandState state,
         in CitizenStandObservation observation,
-        ReadOnlySpan<StandRouteOption> routeOptions,
+        IReadOnlyList<StandRouteOption> routeOptions,
         in CitizenStandPolicyConfig config,
         long now)
     {

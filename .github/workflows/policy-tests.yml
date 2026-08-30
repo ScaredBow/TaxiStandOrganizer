@@ -44,6 +44,9 @@ jobs:
       - name: Verify version metadata
         run: ./scripts/check-metadata.sh
 
+      - name: Verify game-source contracts
+        run: python3 scripts/check-game-source-contracts.py
+
       - name: Verify source-release hygiene
         run: python3 scripts/check-repository-hygiene.py
 

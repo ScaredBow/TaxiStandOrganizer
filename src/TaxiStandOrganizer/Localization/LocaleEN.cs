@@ -23,20 +23,20 @@ public sealed class LocaleEN : IDictionarySource
             { _setting.GetOptionTabLocaleID(Setting.MainSection), "Main" },
 
             { _setting.GetOptionGroupLocaleID(Setting.BehaviourGroup), "Taxi stand behaviour" },
-            { _setting.GetOptionGroupLocaleID(Setting.PressureGroup), "Hotspot overload protection" },
+            { _setting.GetOptionGroupLocaleID(Setting.PressureGroup), "Experimental hotspot controls" },
             { _setting.GetOptionGroupLocaleID(Setting.DiagnosticsGroup), "Diagnostics" },
 
             { _setting.GetOptionLabelLocaleID(nameof(Setting.Enabled)), "Enable Taxi Stand Organizer" },
             { _setting.GetOptionDescLocaleID(nameof(Setting.Enabled)), "Master switch. Before uninstalling, turn this off and run unpaused through at least one full taxi-stand update so lane and fee cleanup completes and vanilla can recompute stand demand." },
             { _setting.GetOptionLabelLocaleID(nameof(Setting.PreferTaxiStands)), "Block curb pickup near stands" },
-            { _setting.GetOptionDescLocaleID(nameof(Setting.PreferTaxiStands)), "Prevents curbside taxi pickup paths inside the stand catchment while leaving taxi-stand boarding available. Citizens may choose the stand or another mode." },
+            { _setting.GetOptionDescLocaleID(nameof(Setting.PreferTaxiStands)), "Removes curb taxi boarding transitions from entire parking lanes whose curves touch an active passenger taxi-stop catchment. Exact stand boarding is not forced." },
             { _setting.GetOptionLabelLocaleID(nameof(Setting.PickupRadiusMeters)), "Taxi stand catchment (metres)" },
-            { _setting.GetOptionDescLocaleID(nameof(Setting.PickupRadiusMeters)), "Citizens this close to any taxi stand cannot create a curbside taxi pickup." },
-            { _setting.GetOptionLabelLocaleID(nameof(Setting.CancelPendingCurbCalls)), "Re-plan unassigned curb calls" },
-            { _setting.GetOptionDescLocaleID(nameof(Setting.CancelPendingCurbCalls)), "Safely re-plans a citizen if the game has marked a curb pickup but no taxi request has been assigned yet. Assigned taxis are never interrupted." },
+            { _setting.GetOptionDescLocaleID(nameof(Setting.PickupRadiusMeters)), "A parking lane is protected along its full length when its curve comes within this distance of an active passenger taxi stop." },
+            { _setting.GetOptionLabelLocaleID(nameof(Setting.CancelPendingCurbCalls)), "Request re-plan for safe unassigned calls" },
+            { _setting.GetOptionDescLocaleID(nameof(Setting.CancelPendingCurbCalls)), "For an unassigned ready path, removes the empty curb marker and asks vanilla to re-plan. Assigned, in-vehicle, pending, and stuck states are left untouched." },
 
-            { _setting.GetOptionLabelLocaleID(nameof(Setting.QueuePressureEnabled)), "Reduce demand at overloaded stands" },
-            { _setting.GetOptionDescLocaleID(nameof(Setting.QueuePressureEnabled)), "Temporarily increases the stand's starting fare as its passenger queue grows, encouraging other transport choices at busy hubs. Riders may pay the higher fare while it is active." },
+            { _setting.GetOptionLabelLocaleID(nameof(Setting.QueuePressureEnabled)), "Experimental crowding price signal" },
+            { _setting.GetOptionDescLocaleID(nameof(Setting.QueuePressureEnabled)), "Off by default. Temporarily increases a crowded stand's starting fare. Passenger, fare, and traffic effects are unproven; riders may pay the higher fare while active." },
             { _setting.GetOptionLabelLocaleID(nameof(Setting.StandSupplyLimitEnabled)), "Experimental stand-demand gate" },
             { _setting.GetOptionDescLocaleID(nameof(Setting.StandSupplyLimitEnabled)), "Off by default. Clears a stand-demand flag at the configured logical count. Downstream dispatch and traffic effects are unproven and require private in-game testing." },
             { _setting.GetOptionLabelLocaleID(nameof(Setting.MaximumManagedTaxisPerStand)), "Managed taxis per stand" },
@@ -49,7 +49,7 @@ public sealed class LocaleEN : IDictionarySource
             { _setting.GetOptionDescLocaleID(nameof(Setting.MaximumCrowdingMarkupPercent)), "Maximum temporary percentage added to the stand's starting fare. The original fare is restored when the queue clears." },
 
             { _setting.GetOptionLabelLocaleID(nameof(Setting.DiagnosticLogging)), "Detailed logging" },
-            { _setting.GetOptionDescLocaleID(nameof(Setting.DiagnosticLogging)), "Writes counts of protected lanes, re-planned calls, cleared stand-demand flags, and adjusted fares to the game log." },
+            { _setting.GetOptionDescLocaleID(nameof(Setting.DiagnosticLogging)), "Writes counts of protected lanes, requested vanilla re-plans, cleared stand-demand flags, and adjusted fares to the game log." },
         };
     }
 

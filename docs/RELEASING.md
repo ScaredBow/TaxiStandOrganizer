@@ -4,7 +4,7 @@ This project distinguishes **source publication** from a **playable mod release*
 
 ## 1. Choose and record the target
 
-- Record the exact Cities: Skylines II game build and official Modding Toolchain version.
+- Record the exact Cities: Skylines II game build, official Modding Toolchain version, and successful build host's `dotnet --info` output.
 - Review upstream patch notes for taxi, resident, pathfinding, ECS, serialization, or modding changes.
 - Recheck the live version on release day. The source target 1.6.0f1 was current in the 2026-08-30 review, but Paradox has already [announced another upcoming update](https://www.paradoxinteractive.com/games/cities-skylines-ii/news/autumn-breeze).
 - Verify compile-sensitive component fields and update ordering against the installed target `Game.dll`.

@@ -9,7 +9,7 @@ Taxi Stand Organizer is **not production-ready yet**. This record separates veri
 | Gate | Evidence | Result |
 |---|---|---|
 | Live target selection | Official 1.6.0f1 patch announcement and 2026-08-30 release review | Current target confirmed; recheck on release day because another patch is upcoming |
-| Pure policy behavior | Release build with warnings as errors and 54 boundary, truth-table, malformed-input, frozen-wire, quarantine, ownership-cleanup, rounding, monotonicity, token-correlation, acknowledged recovery, and stand-supply checks | Pass |
+| Pure policy behavior | Release build with warnings as errors and 59 boundary, blocked-repath, settings-normalization, spatial-key, topology-signature, truth-table, malformed-input, frozen-wire, quarantine, ownership-cleanup, rounding, monotonicity, token-correlation, acknowledged recovery, and stand-supply checks | Pass |
 | Source metadata | Four-way version agreement, exact game-version format, required listing fields, repository URL, private access, and validated 950×950 PNG | Pass |
 | Source-package hygiene | Required-file and blocklist checks reject common game binaries, build output, saves, logs, archives, recognized credential patterns, personal home paths, and premature public Paradox access | Pass |
 | Documentation structure | XML/YAML parsing and local Markdown-link verification | Pass |
@@ -29,8 +29,8 @@ The repository now contains a tested citizen assignment/recovery reducer, but a 
 
 ## Game-facing code risks to close
 
-- Compile the currently observed `ParkingLane.m_AdditionalStartNode`, `ParkingLaneFlags.AdditionalStart`, and `TimeActionData` usage against the exact installed 1.6.0f1 assemblies.
-- Prove that vanilla resource-availability graph updates execute before the mod's suppression action; sampling `appliedResource` every 16 frames is not proof of asynchronous queue order.
+- Confirm the source-audited `ParkingLane.m_SecondaryStartNode`, `ParkingLaneFlags.SecondaryStart`, `TimeActionData`, post-import C# 10 override, and net48 record-compiler shim by compiling against the exact installed 1.6.0f1 toolchain. Public generated declarations and captured toolchain properties were used to correct the source, but they do not replace the official build gate.
+- Confirm the source-audited single-registration sequence `ResourceAvailability → catchment reconciliation → ResidentAI → pending-call interception → RideNeeder`, and prove that vanilla's queued graph update completes before the mod's suppression action; observing `appliedResource` every simulation frame still does not prove asynchronous queue order.
 - Prove whether clearing `TaxiStandFlags.RequireVehicles` after `TaxiStandSystem` affects a subsequent vanilla dispatch cycle, survives the end-frame request lifecycle, and avoids request churn or passenger starvation. Do not reorder vanilla `TaxiDispatchSystem` ahead of/behind `TaxiStandSystem` to force this result.
 - Replace correctness dependence on the 1,024-frame full reconciliation fallback with authoritative change/event handling for stand, radius, and road changes.
 - Measure and then reduce the main-thread full parking-lane scan using batched/jobified data and a native spatial/dirty-lane index if it causes a hitch.

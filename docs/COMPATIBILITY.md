@@ -21,7 +21,7 @@ Taxi Stand Organizer does not replace a vanilla simulation system and does not u
 | Replaces `ResidentAISystem` or `RideNeederSystem` | System ordering or empty-request handoff may differ | Test carefully; report the exact mod/version |
 | Writes `ParkingLane.m_TaxiAvailability` | Last writer controls the curb transition | Do not combine until an explicit compatibility rule exists |
 | Changes `TaxiStand.m_StartingFee` occasionally | Detected and adopted as the new baseline; cleanup preserves newer external writes | Normally safe |
-| Changes taxi-stand fees every frame | Two systems may fight over the value | Disable **Reduce demand at overloaded stands** in one mod |
+| Changes taxi-stand fees every frame | Two systems may fight over the value | Disable **Experimental crowding price signal** in one mod |
 | Writes `TaxiStandFlags.RequireVehicles` | Two systems can create request churn or make the supply gate ineffective | Disable **Experimental stand-demand gate** in one mod |
 | Removes `TransportStop`/prefab data from custom stands | Those stands are not recognized | Custom asset author should retain taxi `TransportStopData` |
 

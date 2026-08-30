@@ -14,7 +14,7 @@ Taxi Stand Organizer is an experimental Cities: Skylines II code-mod prototype d
 
 | Check | Status |
 |---|---|
-| Game-independent policy suite | Passing (54/54) |
+| Game-independent policy suite | Passing (59/59) |
 | Release-evidence harness | Portable build, integrity, tamper, privacy, and fail-closed gate checks passing; no Windows candidate captured yet |
 | Source and documentation review | Complete; release-blocking findings documented |
 | GitHub source publication | Public repository and source-verification workflow are live |
@@ -28,9 +28,9 @@ The source targets the Cities: Skylines II 1.6.0f1-era internal API. Internal EC
 ## Intended behavior (pending in-game validation)
 
 - **Protect stand catchments.** The systems are designed to disable only the taxi-boarding transition on parking-lane paths near ordinary roadside stands and stands embedded in buildings such as the Ferry Terminal and Train Terminus. Forward road traffic and normal parking are intended to remain available.
-- **Re-plan only unassigned curb calls.** The interceptor is limited to an empty `RideNeeder` marker before a service request is created. Its guards deliberately leave a request already assigned to a taxi unchanged.
-- **Relieve overloaded stands.** An optional pressure policy is designed to raise the stand's starting fare gradually between configurable soft and hard passenger limits. The signal is capped and records a baseline for later restoration.
-- **Experiment with stand supply demand.** An opt-in system registered after `TaxiStandSystem` clears only `TaxiStandFlags.RequireVehicles` when validated live `RouteVehicle` plus stand-owned `DispatchedRequest` entries reach the configured limit. It never changes an existing taxi, request, target, or route. Whether the cleared bit suppresses a later 1.6.0f1 dispatch is an explicit in-game test, not a source-level claim.
+- **Re-plan only safe, unassigned curb calls.** The interceptor is limited to an empty `RideNeeder` marker before a service request is created. Its guards deliberately leave a request already assigned to a taxi unchanged. A citizen whose path is already pending or stuck fails open and is recorded once in diagnostic mode, because vanilla will not consume an obsolete-path request in that state.
+- **Test a crowding price signal.** An off-by-default experimental policy can raise the stand's starting fare gradually between configurable soft and hard passenger limits. The signal is capped and records a baseline for later restoration; passenger and traffic effects remain unproven.
+- **Experiment with stand supply demand.** An opt-in system registered after `TaxiStandSystem` clears only `TaxiStandFlags.RequireVehicles` when the distinct validated taxis represented by live `RouteVehicle` and stand-owned `DispatchedRequest` entries reach the configured limit. A dispatched request counts only while its live taxi handler is marked dispatched and owns that exact request at the front of its service-dispatch buffer; a taxi represented in both stand buffers counts once. The system never changes an existing taxi, request, target, or route. Whether the cleared bit suppresses a later 1.6.0f1 dispatch is an explicit in-game test, not a source-level claim.
 - **Clean up persistent changes conservatively.** Serialized lane and fee baselines provide guarded restoration paths. Exact v1 markers are trusted only while their semantic and last-writer ownership checks hold; unknown or malformed markers are quarantined without changing game state. The experimental stand-demand marker is removed on cleanup without ever setting demand to true; vanilla remains responsible for recomputing that flag.
 - **Avoid destructive vehicle control.** No system in this project deletes, teleports, despawns, or directly steers taxis.
 
@@ -48,7 +48,7 @@ Because taxi availability is stored per lane, a parking lane that touches a catc
 |---|---:|
 | Taxi-stand catchment | 200 m |
 | Re-plan unassigned curb calls | On |
-| Overload protection | On |
+| Experimental crowding price signal | Off |
 | Experimental stand-demand gate | Off (experimental) |
 | Managed taxis per stand | 4 |
 | Soft passenger limit | 12 |

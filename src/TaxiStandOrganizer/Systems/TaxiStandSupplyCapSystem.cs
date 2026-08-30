@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Colossal.Serialization.Entities;
 using Game;
 using Game.Common;
@@ -24,6 +25,8 @@ public partial class TaxiStandSupplyCapSystem : GameSystemBase
 {
     private EntityQuery _standQuery;
     private EntityQuery _modifiedStandQuery;
+    private readonly HashSet<Entity> _countedManagedTaxis = new();
+    private readonly HashSet<Entity> _countedRequests = new();
     private bool _hasLoggedQuarantinedBaseline;
 
     public override int GetUpdateInterval(SystemUpdatePhase phase)
@@ -100,17 +103,10 @@ public partial class TaxiStandSupplyCapSystem : GameSystemBase
         for (int i = 0; i < stands.Length; i++)
         {
             Entity entity = stands[i];
-            if (!EntityManager.TryGetBuffer(
-                    entity,
-                    isReadOnly: true,
-                    out DynamicBuffer<RouteVehicle> routeVehicles)
-                || !EntityManager.TryGetBuffer(
-                    entity,
-                    isReadOnly: true,
-                    out DynamicBuffer<DispatchedRequest> dispatchedRequests))
-            {
-                continue;
-            }
+            DynamicBuffer<RouteVehicle> routeVehicles =
+                EntityManager.GetBuffer<RouteVehicle>(entity, isReadOnly: true);
+            DynamicBuffer<DispatchedRequest> dispatchedRequests =
+                EntityManager.GetBuffer<DispatchedRequest>(entity, isReadOnly: true);
 
             TaxiStand stand = EntityManager.GetComponentData<TaxiStand>(entity);
             bool currentlyRequiresVehicles = RequiresVehicles(stand);
@@ -134,12 +130,15 @@ public partial class TaxiStandSupplyCapSystem : GameSystemBase
                 && !currentlyRequiresVehicles
                 && !baseline.LastAppliedRequiresVehicles;
             bool demandWasRequested = currentlyRequiresVehicles || modStillOwnsClear;
+            _countedManagedTaxis.Clear();
+            int routeVehicleCount = CountLiveRouteVehicles(entity, routeVehicles);
+            int dispatchedTaxiCount = CountLiveDispatchedRequests(entity, dispatchedRequests);
             TaxiStandSupplyDecision decision = TaxiStandSupplyPolicy.Evaluate(
                 new TaxiStandSupplyObservation(
                     FeatureEnabled: true,
                     setting.MaximumManagedTaxisPerStand,
-                    CountLiveRouteVehicles(entity, routeVehicles),
-                    CountLiveDispatchedRequests(entity, dispatchedRequests),
+                    routeVehicleCount,
+                    dispatchedTaxiCount,
                     RequiresVehicles: demandWasRequested));
 
             if (decision.ClearRequireVehicles)
@@ -202,14 +201,8 @@ public partial class TaxiStandSupplyCapSystem : GameSystemBase
         {
             Entity entity = stands[i];
             bool stillEligible = EntityManager.HasComponent<TransportStop>(entity)
-                && EntityManager.TryGetBuffer(
-                    entity,
-                    isReadOnly: true,
-                    out DynamicBuffer<RouteVehicle> _)
-                && EntityManager.TryGetBuffer(
-                    entity,
-                    isReadOnly: true,
-                    out DynamicBuffer<DispatchedRequest> _);
+                && EntityManager.HasBuffer<RouteVehicle>(entity)
+                && EntityManager.HasBuffer<DispatchedRequest>(entity);
             if (!stillEligible)
             {
                 if (TryReleaseDemandOwnership(entity))
@@ -262,11 +255,11 @@ public partial class TaxiStandSupplyCapSystem : GameSystemBase
         for (int i = 0; i < vehicles.Length; i++)
         {
             Entity vehicle = vehicles[i].m_Vehicle;
-            if (AlreadySeenRouteVehicle(vehicles, i, vehicle)
-                || !IsLiveEntity(vehicle)
+            if (!IsLiveEntity(vehicle)
                 || !EntityManager.HasComponent<Taxi>(vehicle)
                 || !EntityManager.HasComponent<CurrentRoute>(vehicle)
-                || EntityManager.GetComponentData<CurrentRoute>(vehicle).m_Route != standEntity)
+                || EntityManager.GetComponentData<CurrentRoute>(vehicle).m_Route != standEntity
+                || !_countedManagedTaxis.Add(vehicle))
             {
                 continue;
             }
@@ -281,59 +274,57 @@ public partial class TaxiStandSupplyCapSystem : GameSystemBase
         Entity standEntity,
         in DynamicBuffer<DispatchedRequest> requests)
     {
+        _countedRequests.Clear();
         int count = 0;
         for (int i = 0; i < requests.Length; i++)
         {
             Entity request = requests[i].m_VehicleRequest;
-            if (AlreadySeenDispatchedRequest(requests, i, request)
-                || !IsLiveEntity(request)
+            if (!IsLiveEntity(request)
                 || !EntityManager.HasComponent<TaxiRequest>(request)
+                || !EntityManager.HasComponent<ServiceRequest>(request)
                 || !EntityManager.HasComponent<Dispatched>(request))
             {
                 continue;
             }
 
             TaxiRequest taxiRequest = EntityManager.GetComponentData<TaxiRequest>(request);
-            if (taxiRequest.m_Type == TaxiRequestType.Stand
-                && taxiRequest.m_Seeker == standEntity)
+            Dispatched dispatched = EntityManager.GetComponentData<Dispatched>(request);
+            Entity handler = dispatched.m_Handler;
+            if (taxiRequest.m_Type != TaxiRequestType.Stand
+                || taxiRequest.m_Seeker != standEntity
+                || !_countedRequests.Add(request)
+                || !IsLiveEntity(handler)
+                || !EntityManager.HasComponent<Taxi>(handler)
+                || !EntityManager.HasBuffer<ServiceDispatch>(handler))
             {
-                count++;
+                continue;
             }
+
+            Taxi taxi = EntityManager.GetComponentData<Taxi>(handler);
+            DynamicBuffer<ServiceDispatch> serviceDispatches =
+                EntityManager.GetBuffer<ServiceDispatch>(handler, isReadOnly: true);
+            if ((taxi.m_State & TaxiFlags.Dispatched) == 0
+                || !HandlerOwnsRequest(serviceDispatches, request)
+                || !_countedManagedTaxis.Add(handler))
+            {
+                continue;
+            }
+
+            // A taxi already present in RouteVehicle and a still-live
+            // dispatched reservation describe the same managed vehicle. The
+            // shared set above admits it only once across both buffers.
+            count++;
         }
 
         return count;
     }
 
-    private static bool AlreadySeenRouteVehicle(
-        in DynamicBuffer<RouteVehicle> vehicles,
-        int index,
-        Entity vehicle)
-    {
-        for (int i = 0; i < index; i++)
-        {
-            if (vehicles[i].m_Vehicle == vehicle)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static bool AlreadySeenDispatchedRequest(
-        in DynamicBuffer<DispatchedRequest> requests,
-        int index,
+    private static bool HandlerOwnsRequest(
+        in DynamicBuffer<ServiceDispatch> serviceDispatches,
         Entity request)
     {
-        for (int i = 0; i < index; i++)
-        {
-            if (requests[i].m_VehicleRequest == request)
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return serviceDispatches.Length > 0
+            && serviceDispatches[0].m_Request == request;
     }
 
     private bool IsLiveEntity(Entity entity)
@@ -341,7 +332,8 @@ public partial class TaxiStandSupplyCapSystem : GameSystemBase
         return entity != Entity.Null
             && EntityManager.Exists(entity)
             && !EntityManager.HasComponent<Deleted>(entity)
-            && !EntityManager.HasComponent<Destroyed>(entity);
+            && !EntityManager.HasComponent<Destroyed>(entity)
+            && !EntityManager.HasComponent<Temp>(entity);
     }
 
     private static bool RequiresVehicles(in TaxiStand stand)

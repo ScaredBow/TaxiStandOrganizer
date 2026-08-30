@@ -28,18 +28,26 @@ public sealed class Mod : IMod
     {
         Log.Info($"Loading {Name} {Version}");
 
+        var defaults = new Setting(this);
+        defaults.SetDefaults();
+        // ModSetting records the most recently constructed instance for its
+        // settings ID. Construct the live instance last so that registry does
+        // not retain the defaults-only object.
         var settings = new Setting(this);
-        AssetDatabase.global.LoadSettings(SettingsKey, settings, new Setting(this));
+        settings.SetDefaults();
+        TryLoadSettings(settings, defaults);
         Settings = settings;
 
         TryAddLocale("en-US", new LocaleEN(settings));
-        settings.RegisterInOptionsUI();
+        TryRegisterOptions(settings);
 
-        updateSystem.UpdateAfter<CurbsidePickupSuppressionSystem, ResourceAvailabilitySystem>(
+        // Exact 1.6 system order places ResourceAvailabilitySystem before
+        // ResidentAISystem. Bracket resident AI with one registration per
+        // custom system so catchment membership is fresh before both path
+        // selection and the post-AI empty-request handoff.
+        updateSystem.UpdateBefore<CurbsidePickupSuppressionSystem, ResidentAISystem>(
             SystemUpdatePhase.GameSimulation);
         updateSystem.UpdateAfter<PendingCurbRideCancellationSystem, ResidentAISystem>(
-            SystemUpdatePhase.GameSimulation);
-        updateSystem.UpdateBefore<PendingCurbRideCancellationSystem, RideNeederSystem>(
             SystemUpdatePhase.GameSimulation);
         updateSystem.UpdateAfter<TaxiStandSupplyCapSystem, TaxiStandSystem>(
             SystemUpdatePhase.GameSimulation);
@@ -59,7 +67,7 @@ public sealed class Mod : IMod
 
         if (Settings is not null)
         {
-            Settings.UnregisterInOptionsUI();
+            TryUnregisterOptions(Settings);
             Settings = null;
         }
     }
@@ -110,13 +118,69 @@ public sealed class Mod : IMod
 
     private static void TryAddLocale(string localeId, IDictionarySource source)
     {
-        var localizationManager = GameManager.instance?.localizationManager;
-        if (localizationManager is null)
+        try
         {
-            Log.Warn($"Localization manager unavailable; could not add {localeId} strings.");
-            return;
-        }
+            var localizationManager = GameManager.instance?.localizationManager;
+            if (localizationManager is null)
+            {
+                Log.Warn($"Localization manager unavailable; could not add {localeId} strings.");
+                return;
+            }
 
-        localizationManager.AddSource(localeId, source);
+            localizationManager.AddSource(localeId, source);
+        }
+        catch (System.Exception exception)
+        {
+            // Simulation protection must remain available even if the options
+            // UI cannot display localized labels on this launch.
+            Log.Warn(exception, $"Could not add {localeId} localization strings.");
+        }
+    }
+
+    private static void TryLoadSettings(Setting settings, Setting defaults)
+    {
+        try
+        {
+            AssetDatabase.global.LoadSettings(
+                SettingsKey,
+                settings,
+                defaults);
+            if (settings.NormalizeLoadedValues())
+            {
+                Log.Warn("Saved numeric settings were outside supported bounds and were normalized for this launch.");
+            }
+        }
+        catch (System.Exception exception)
+        {
+            // A failed read may have populated only part of the object. Reset
+            // the live instance so a corrupt/unavailable settings asset
+            // cannot leave a partially loaded policy behind.
+            settings.SetDefaults();
+            Log.Warn(exception, "Could not load saved settings; using safe defaults for this launch.");
+        }
+    }
+
+    private static void TryRegisterOptions(Setting settings)
+    {
+        try
+        {
+            settings.RegisterInOptionsUI();
+        }
+        catch (System.Exception exception)
+        {
+            Log.Warn(exception, "Could not register the options UI; simulation settings remain active.");
+        }
+    }
+
+    private static void TryUnregisterOptions(Setting settings)
+    {
+        try
+        {
+            settings.UnregisterInOptionsUI();
+        }
+        catch (System.Exception exception)
+        {
+            Log.Warn(exception, "Could not unregister the options UI during disposal.");
+        }
     }
 }

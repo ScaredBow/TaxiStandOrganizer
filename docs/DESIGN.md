@@ -1,29 +1,29 @@
 # Design
 
-## Desired invariant
+## Target invariant
 
-Within the configured catchment of any passenger taxi stand:
+Within the configured catchment of any passenger taxi stand, the intended end state is:
 
-1. no **new** curb taxi service request should be created;
+1. no **new** curb taxi service request should be created from a ready-path handoff, while pending/stuck states fail open without mod-induced stranding;
 2. the taxi path method remains available through the stand;
 3. assigned requests and occupied taxis must continue uninterrupted; and
 4. road traffic and non-taxi parking must remain usable.
 
 ## Why the path graph is the primary control point
 
-The game's taxi availability pass writes a `TimeActionData` entry for each parking lane. A non-zero `ParkingLane.m_TaxiAvailability` adds `TimeActionFlags.EnableBackward`; that backward/secondary transition is the curb taxi-boarding choice. Taxi Stand Organizer runs after that pass and, only for lanes whose curve touches a taxi-stand catchment:
+The game's taxi availability pass writes a `TimeActionData` entry for each parking lane. A non-zero `ParkingLane.m_TaxiAvailability` adds `TimeActionFlags.EnableBackward`; that backward/secondary transition is the curb taxi-boarding choice. Exact 1.6 generated system order places `ResourceAvailabilitySystem` before `ResidentAISystem`. Taxi Stand Organizer registers catchment reconciliation once immediately before resident AI, and only for lanes whose curve touches a taxi-stand catchment:
 
 - sets `m_TaxiAvailability` to zero;
 - writes the same secondary path action without `EnableBackward`; and
 - preserves `EnableForward`.
 
-This prevents that nearby curb route from being selected in the first place. It is narrower than disabling the Dispatch Center citywide, changing the whole parking lane, or deleting taxis after dispatch. Original non-zero availability is held in a serialized component on each affected lane. Radius changes, stand topology changes, settings disable, mod unload, and save/load therefore retain an exact restoration value. A newly applied vanilla taxi-availability pass refreshes or removes that baseline before the catchment is applied again. After preload, the system requires an observed non-Taxi → Taxi resource edge in the current world before treating the pass as authoritative, so a stale `appliedResource` value cannot discard a saved baseline. The game-facing acceptance test must confirm that vanilla's queued graph update executes before this ordered system's suppression update.
+When the observed graph ordering holds, this removes the nearby curb route before selection. It is narrower than disabling the Dispatch Center citywide, changing general lane traffic, or deleting taxis after dispatch. Original non-zero availability is held in a serialized component on each affected lane as the candidate restoration value. A newly applied vanilla taxi-availability pass refreshes or removes that baseline before the catchment is applied again. After preload, the system requires an observed non-Taxi → Taxi resource edge in the current world before treating the pass as authoritative, so a stale `appliedResource` value cannot discard a saved baseline. Exact save/load restoration and queued graph ordering remain game-facing acceptance requirements.
 
 ## Safety net for the request handoff
 
-There is a short timing window in which `ResidentAISystem` has reached a curb taxi path and added an empty `RideNeeder`, but `RideNeederSystem` has not created the service request yet. The cancellation system runs between them.
+There is a short timing window in which `ResidentAISystem` has reached a curb taxi path and added an empty `RideNeeder`, but the later `RideNeederSystem` has not created the service request yet. The cancellation system is registered once after resident AI. Together with the pre-resident catchment registration, this produces the explicit source-audited sequence `ResourceAvailability → catchment reconciliation → ResidentAI → pending-call interception → RideNeeder` for the target order. The official build and runtime trace must still confirm it.
 
-It acts only when `RideNeeder.m_RideRequest == Entity.Null`, the citizen's current lane still has both the `Taxi` and `ParkingSpace` flags, **and that exact lane is present in the live curb-suppression set or carries a valid v1 serialized baseline whose current availability is still the mod-owned zero**. Reusing the graph system's state avoids a second, slightly different radius test, prevents repeated replanning at the boundary of a long road segment, and closes the first-frame membership gap after loading a save. An unknown or malformed marker never authorizes cancellation. The system clears those lane flags, clears a failed path state, marks the path obsolete, and removes the empty marker. Vanilla resident AI then recalculates the trip against the stand-aware graph.
+It acts only when `RideNeeder.m_RideRequest == Entity.Null`, the citizen has no `CurrentVehicle`, the path is neither pending nor stuck, the current lane still has both the `Taxi` and `ParkingSpace` flags, **and that exact lane is present in the live curb-suppression set or carries a valid v1 serialized baseline whose current availability is still the mod-owned zero**. Reusing the graph system's state avoids a second, slightly different radius test, prevents repeated requests at the boundary of a long road segment, and closes the first-frame membership gap after loading a save. An unknown or malformed marker never authorizes cancellation. The system clears those lane flags, clears a failed path state, marks the path obsolete, and removes the empty marker, thereby requesting a later vanilla trip recalculation against the modified graph. It does not observe or guarantee the resulting route. Pending and stuck paths fail open because vanilla does not consume `Obsolete` while either state remains set.
 
 If `m_RideRequest` is non-null, the mod does nothing. At that point a taxi, service request, dispatch record, and vehicle path may already refer to one another; deleting one piece would risk an orphaned request or stranded passenger.
 
@@ -36,19 +36,19 @@ Runtime stops are discovered using:
 - `Game.Prefabs.TransportStopData.m_TransportType == TransportType.Taxi`; and
 - the stop's `Game.Objects.Transform.m_Position`.
 
-This identifies both standalone taxi stands and stop entities owned by larger transport buildings.
+This query is intended to identify both standalone taxi stands and stop entities owned by larger transport buildings. Ferry Terminal and Train Terminus coverage must still be confirmed against the exact runtime prefab/entity shapes.
 
-## Overload protection
+## Experimental crowding price signal
 
-`WaitingPassengers.m_Count` measures the stand queue. Between the soft and hard limits, the mod linearly increases `TaxiStand.m_StartingFee` up to the configured maximum. That starting fare affects route choice and may also be paid by riders, so it is exposed as a separate option. New travelers can choose walking or another public-transport mode during terminal surges.
+`WaitingPassengers.m_Count` measures the stand queue. When the off-by-default experiment is enabled, the mod linearly increases `TaxiStand.m_StartingFee` between the soft and hard limits up to the configured maximum. That starting fare may affect route choice and may also be paid by riders. Whether this reduces congestion, displaces demand, or increases waiting is unproven and part of the private acceptance matrix.
 
-The baseline fee and the last value written by the mod are kept separately while pressure is active. This prevents compounding, recognizes external fee changes, survives a save/load made during a surge, and allows exact restoration. When the queue clears—or the feature is disabled—the baseline is restored and the custom component is removed.
+The baseline fee and the last value written by the mod are kept separately while pressure is active. The source logic prevents compounding and recognizes external fee changes. Exact save/load and restoration behavior must be proven with the official serializer; on a normal supported path, clearing or disabling pressure restores a still-owned baseline and removes the custom component.
 
 Restoration uses a separate ownership query requiring only `TaxiStand` and `TaxiStandFeeBaseline`. It does not require `WaitingPassengers`, because a custom-asset or topology change can remove passenger-count state while the mod-owned fee and its restoration baseline still exist. Such orphaned pressure state is restored on the next pressure-system update only when an exact v1 baseline remains valid and the current fee still equals this mod's last write.
 
 ## Stand supply gate
 
-`TaxiStandSupplyCapSystem` is intentionally narrower than physical admission control and is off by default. It runs every 16 simulation frames with a single ordering edge after `TaxiStandSystem`; it does not add a conflicting before-`TaxiDispatchSystem` edge because observed vanilla order places dispatch earlier. For each taxi stand it deduplicates and validates taxi `RouteVehicle` entries whose `CurrentRoute` is that stand, plus live `DispatchedRequest` entries whose `TaxiRequest` is type `Stand` and names that stand as seeker. When the combined count is at or above the configured limit and vanilla has set `TaxiStandFlags.RequireVehicles`, the system clears that flag.
+`TaxiStandSupplyCapSystem` is intentionally narrower than physical admission control and is off by default. It runs every 16 simulation frames with a single ordering edge after `TaxiStandSystem`; it does not add a conflicting before-`TaxiDispatchSystem` edge because observed vanilla order places dispatch earlier. For each taxi stand it deduplicates and validates taxi `RouteVehicle` entries whose `CurrentRoute` is that stand, plus live, non-temporary `DispatchedRequest` entries whose `ServiceRequest` and `TaxiRequest` state remains present, whose taxi request is type `Stand`, and whose seeker is that stand. A dispatched entry is counted only when `Dispatched.m_Handler` is a live taxi with `TaxiFlags.Dispatched` and index zero of its `ServiceDispatch` buffer still names that exact request. One shared identity set prevents a taxi present in both the route and dispatch representations, duplicate requests, or multiple requests handled by one taxi from increasing the count more than once. When the distinct count is at or above the configured limit and vanilla has set `TaxiStandFlags.RequireVehicles`, the system clears that flag.
 
 The gate has strict ownership boundaries:
 
@@ -80,7 +80,7 @@ The reducer is included to make lifecycle and failure rules reviewable before to
 
 ## Known boundary
 
-Straight-line minimum distance from the stand to each parking-lane curve defines the catchment. Taxi availability is stored per lane, so a lane that touches the catchment is protected along its full length; an unusually long lane can therefore lose curb pickup outside the nominal circle. This conservative tradeoff preserves the stricter rule that no point inside the circle remains a curb pickup. A stand separated by an impassable barrier could also protect a curb lane that is geographically close but not walkably close. The implementation uses a small spatial grid for efficient lookup and performs a bounded full reconciliation every 1,024 simulation frames so in-place road-geometry edits cannot remain stale indefinitely. A future version should replace straight-line admission with pedestrian path cost after the MVP is verified against real 1.6.0f1 saves.
+Straight-line minimum distance from the stand to each parking-lane curve defines the catchment. Taxi availability is stored per lane, so a lane that touches the catchment is protected along its full length; an unusually long lane can therefore lose curb pickup outside the nominal circle. This conservative tradeoff preserves the stricter rule that no point inside the circle remains a curb pickup. A stand separated by an impassable barrier could also protect a curb lane that is geographically close but not walkably close. The implementation uses a small spatial grid for efficient lookup. Its 64-bit topology signature combines exact position bit patterns independently of ECS collection order, so reordering an unchanged stop set does not cause a scan. A bounded full reconciliation still runs every 1,024 simulation frames so in-place road-geometry edits cannot remain stale indefinitely. A future version should replace straight-line admission with pedestrian path cost after the MVP is verified against real 1.6.0f1 saves.
 
 Removing a curb transition does not hard-assign a citizen to one chosen stand. Vanilla pathfinding can select the stand, another transport mode, or a route that walks outside the catchment before requesting a taxi. The pure reducer defines temporary state, retries, and cleanup, but a production adapter still requires versioned serialization, real pedestrian probes, original-target restoration, and a proven handoff to `TransportStopReached`.
 

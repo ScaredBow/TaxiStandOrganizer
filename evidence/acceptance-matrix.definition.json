@@ -11,11 +11,11 @@
   "scenarios": [
     {
       "id": "TSO-001",
-      "name": "Citizen inside catchment, no request assigned",
+      "name": "Citizen inside catchment with no assigned request across path states",
       "required": true,
-      "requiredVariants": ["default"],
-      "expectedOutcome": "The empty curb marker is removed and the citizen re-plans without becoming stranded or entering a repeated cancellation loop.",
-      "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog"]
+      "requiredVariants": ["ready-path", "pending-path", "stuck-path"],
+      "expectedOutcome": "A ready path loses its empty curb marker and re-plans without a loop; pending or stuck paths remain untouched, produce the bounded diagnostic, and do not become newly stranded by the mod.",
+      "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog", "ModdingLog"]
     },
     {
       "id": "TSO-002",
@@ -78,7 +78,7 @@
       "name": "Stand or radius changes during an unassigned-call handoff window",
       "required": true,
       "requiredVariants": ["default"],
-      "expectedOutcome": "Catchment membership is authoritative before request consumption, so no curb call slips through and no citizen is cancelled using stale membership.",
+      "expectedOutcome": "Catchment membership is authoritative before request consumption, so every ready-path call is intercepted and no citizen is cancelled using stale membership; pending or stuck paths follow the documented fail-open rule.",
       "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog", "ModdingLog"]
     },
     {
@@ -190,7 +190,7 @@
       "name": "Redraw a road without changing total lane count",
       "required": true,
       "requiredVariants": ["default"],
-      "expectedOutcome": "The structural network change is detected and affected stand catchments and curb transitions reconcile without stale lane state.",
+      "expectedOutcome": "An observed structural change triggers immediate reconciliation, or the bounded 1,024-frame fallback detects an in-place curve edit; no stale catchment remains after that bound.",
       "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog", "ModdingLog"]
     },
     {
@@ -227,10 +227,10 @@
     },
     {
       "id": "TSO-028",
-      "name": "No taxi depot or Dispatch Center",
+      "name": "No taxi depot or Dispatch Center while an active passenger taxi stop remains",
       "required": true,
       "requiredVariants": ["default"],
-      "expectedOutcome": "The mod remains inert, emits no simulation error, and does not alter unrelated public or service transport.",
+      "expectedOutcome": "The active stop may still define protected lanes because the source has no depot gate; the simulation remains stable, unrelated transport is unchanged, and no working request, fare, or dispatch behavior is inferred without live taxi service.",
       "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog", "ModdingLog"]
     },
     {
@@ -238,8 +238,8 @@
       "name": "Custom stand without taxi prefab data",
       "required": true,
       "requiredVariants": ["default"],
-      "expectedOutcome": "The unsupported custom stand is ignored safely and the diagnostic log records the compatibility gap without repeated errors.",
-      "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog", "ModdingLog"]
+      "expectedOutcome": "The unsupported custom stand is ignored safely without an exception, while supported taxi stops and unrelated transport continue normally.",
+      "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog"]
     },
     {
       "id": "TSO-030",

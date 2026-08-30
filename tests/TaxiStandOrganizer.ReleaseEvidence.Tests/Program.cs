@@ -454,6 +454,7 @@ static void MatrixTemplateIsStableAndIncomplete()
         "Speed and large-city rows must require performance metrics.");
     foreach (var id in new[]
              {
+                 "TSO-001",
                  "TSO-009",
                  "TSO-010",
                  "TSO-016",
@@ -462,7 +463,6 @@ static void MatrixTemplateIsStableAndIncomplete()
                  "TSO-021",
                  "TSO-022",
                  "TSO-024",
-                 "TSO-029",
                  "TSO-031",
              })
     {
@@ -476,6 +476,18 @@ static void MatrixTemplateIsStableAndIncomplete()
     Assert.SequenceEqual(
         definition.Scenarios.Select(scenario => scenario.Id),
         template.Results.Select(result => result.Id));
+
+    var testingGuide = File.ReadAllText(Path.Combine(root, "docs", "TESTING.md"));
+    var documentedPositions = definition.Scenarios
+        .Select(scenario => testingGuide.IndexOf($"| {scenario.Id} |", StringComparison.Ordinal))
+        .ToList();
+    Assert.True(
+        documentedPositions.All(position => position >= 0)
+            && documentedPositions.SequenceEqual(documentedPositions.OrderBy(position => position))
+            && definition.Scenarios.All(scenario =>
+                testingGuide.IndexOf($"| {scenario.Id} |", StringComparison.Ordinal)
+                    == testingGuide.LastIndexOf($"| {scenario.Id} |", StringComparison.Ordinal)),
+        "TESTING.md must list every stable scenario ID once in definition order.");
 }
 
 static void GateBlocksIncompleteMatrix()

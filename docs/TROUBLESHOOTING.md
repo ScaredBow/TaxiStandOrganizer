@@ -50,7 +50,7 @@ With **Detailed logging** enabled, activity may also include:
 
 ```text
 Taxi curb lanes: protected …, restored …, active …
-Re-planned … unassigned curb taxi calls toward stand-aware paths.
+Requested vanilla re-planning for … unassigned curb taxi calls after removing their empty markers.
 Updated overload protection at … taxi stands.
 Stand demand flags: cleared …, released … ownership markers; no taxi entities were modified.
 ```
@@ -63,15 +63,17 @@ The mod intentionally does not display its errors as in-game popups, so absence 
 
 Settings are available under **Options → Taxi Stand Organizer** and are stored by the game at the logical asset location `ModsSettings/TaxiStandOrganizer/TaxiStandOrganizer`. Prefer the Options UI; do not edit the settings asset while the game is running.
 
+On load, numeric values are normalized to the same bounds shown in the Options UI, including a full-pressure queue threshold strictly above the soft threshold. If normalization is needed, `Modding.log` records a warning; the saved asset is not rewritten automatically.
+
 | Setting | Diagnostic meaning |
 |---|---|
-| Enable Taxi Stand Organizer | Master switch; must be on for either behavior feature. |
+| Enable Taxi Stand Organizer | Master switch; must be on for every behavior feature. |
 | Block curb pickup near stands | Enables stand catchments. Default is on. |
 | Taxi stand catchment (metres) | Default 200 m; valid range is 25–500 m. A parking lane that touches the radius is protected along its full length. |
-| Re-plan unassigned curb calls | Removes only the short-lived, unassigned curb marker. Assigned taxis are deliberately left alone. |
-| Reduce demand at overloaded stands | Enables the temporary crowding fare signal. Turn it off when another mod controls stand pricing. |
+| Request re-plan for safe unassigned calls | Removes only a short-lived, unassigned marker on a ready path and requests a vanilla re-plan. Assigned, in-vehicle, pending, and stuck states are left alone. |
+| Experimental crowding price signal | Off by default. Enables a temporary fare signal whose passenger and traffic effects require private testing. Do not combine it with another stand-pricing controller. |
 | Experimental stand-demand gate | Off-by-default supply experiment. Turn it off when another mod controls `TaxiStandFlags.RequireVehicles`. |
-| Managed taxis per stand | Default 4; valid range is 1–20. Counts live vanilla stand-managed vehicles plus already-dispatched stand requests, not physical curb spaces. |
+| Managed taxis per stand | Default 4; valid range is 1–20. Counts distinct live taxis represented by the stand route and by still-owned dispatched stand requests; the same taxi counts once across both, and the value is not physical curb capacity. |
 | Soft / full-pressure passenger limits | Defaults are 12 and 30. The fee changes only above the soft limit. |
 | Maximum crowding signal | Default 150%; set to 0 to suppress the price signal while retaining the other features. |
 | Detailed logging | Enable only while diagnosing; it records counts, not a per-citizen trace. |
@@ -92,7 +94,7 @@ To reset suspicious settings, first quit the game and preserve a copy of the mat
 | Passengers wait longer after enabling the supply gate | The configured logical limit may be too low. Increase it or disable the gate, then run through one full stand interval. Record waiting counts; starvation blocks release. |
 | Citizens or taxis appear stuck | Pause new testing, preserve the save and logs, then turn off the master switch and run briefly at 1×. The mod does not delete taxis and should never interrupt an assigned ride; report any counterexample with the full reproduction. |
 | Behavior changes after road or stand edits | Allow the simulation to run so the structural/topology reconciliation completes. If stale behavior remains, toggle the master switch off, wait for restoration, then on and capture detailed logs. |
-| No behavior exists without a taxi depot/Dispatch Center | Expected. The mod remains inert when the city has no working taxi service. |
+| Catchment behavior exists without a taxi depot/Dispatch Center | The source has no depot gate: any active passenger taxi stop can still define protected lanes. Do not infer that requests, fares, or dispatch will work without a live taxi service; record the exact stop state and report unrelated transport changes. |
 
 ## Compatibility conflicts
 
@@ -104,7 +106,7 @@ Taxi Stand Organizer does not replace a vanilla system and does not use Harmony,
 - writes `TaxiStandFlags.RequireVehicles`; or
 - removes taxi `TransportStop` data from custom stops.
 
-Use only one taxi-stand crowding-price feature and one stand-supply controller. In particular, if a version of Realistic Path Finding supplies stand crowding prices, turn off **Reduce demand at overloaded stands** here or disable the equivalent feature there. See [COMPATIBILITY.md](COMPATIBILITY.md) for the compatibility matrix.
+Use only one taxi-stand crowding-price feature and one stand-supply controller. In particular, if a version of Realistic Path Finding supplies stand crowding prices, turn off **Experimental crowding price signal** here or disable the equivalent feature there. See [COMPATIBILITY.md](COMPATIBILITY.md) for the compatibility matrix.
 
 ## Back up, disable, and remove safely
 

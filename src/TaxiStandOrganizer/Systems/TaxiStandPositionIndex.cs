@@ -24,7 +24,8 @@ internal static class TaxiStandPositionIndex
         for (int i = 0; i < entities.Length; i++)
         {
             Entity stop = entities[i];
-            TransportStop transportStop = entityManager.GetComponentData<TransportStop>(stop);
+            Game.Routes.TransportStop transportStop =
+                entityManager.GetComponentData<Game.Routes.TransportStop>(stop);
             const StopFlags requiredFlags = StopFlags.Active | StopFlags.AllowEnter;
             if ((transportStop.m_Flags & requiredFlags) != requiredFlags)
             {
@@ -32,13 +33,15 @@ internal static class TaxiStandPositionIndex
             }
 
             PrefabRef prefabRef = entityManager.GetComponentData<PrefabRef>(stop);
-
-            if (!entityManager.HasComponent<TransportStopData>(prefabRef.m_Prefab))
+            Entity prefab = prefabRef.m_Prefab;
+            if (prefab == Entity.Null
+                || !entityManager.Exists(prefab)
+                || !entityManager.HasComponent<TransportStopData>(prefab))
             {
                 continue;
             }
 
-            TransportStopData stopData = entityManager.GetComponentData<TransportStopData>(prefabRef.m_Prefab);
+            TransportStopData stopData = entityManager.GetComponentData<TransportStopData>(prefab);
             if (stopData.m_TransportType != TransportType.Taxi || !stopData.m_PassengerTransport)
             {
                 continue;

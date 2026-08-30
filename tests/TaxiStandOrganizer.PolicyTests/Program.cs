@@ -30,14 +30,20 @@ var tests = new (string Name, Action Run)[]
         Equal(false, TaxiStandPolicy.IsWithinRadiusSquared(0f, int.MaxValue));
     }),
     ("all supported radius boundaries are stable", VerifySupportedRadiusBoundaries),
+    ("corrupt numeric settings are clamped to UI bounds", VerifyNumericSettingsBounds),
+    ("numeric settings preserve valid values and ordered queue thresholds", VerifyNumericSettingsOrdering),
+    ("grid cell packing keeps signed coordinate fields disjoint", VerifyGridCellPacking),
+    ("stand signatures ignore collection order but detect topology changes", VerifyStandSignature),
     ("unassigned curb call is eligible", () =>
-        Equal(true, TaxiStandPolicy.ShouldCancelPendingCurbRide(true, false, true))),
+        Equal(true, TaxiStandPolicy.ShouldCancelPendingCurbRide(true, false, true, true))),
     ("assigned request is never cancelled", () =>
-        Equal(false, TaxiStandPolicy.ShouldCancelPendingCurbRide(true, true, true))),
+        Equal(false, TaxiStandPolicy.ShouldCancelPendingCurbRide(true, true, true, true))),
     ("disabled feature never cancels", () =>
-        Equal(false, TaxiStandPolicy.ShouldCancelPendingCurbRide(false, false, true))),
+        Equal(false, TaxiStandPolicy.ShouldCancelPendingCurbRide(false, false, true, true))),
     ("unsuppressed lane is never cancelled", () =>
-        Equal(false, TaxiStandPolicy.ShouldCancelPendingCurbRide(true, false, false))),
+        Equal(false, TaxiStandPolicy.ShouldCancelPendingCurbRide(true, false, false, true))),
+    ("a pending or stuck path keeps its curb call", () =>
+        Equal(false, TaxiStandPolicy.ShouldCancelPendingCurbRide(true, false, true, false))),
     ("curb cancellation truth table has exactly one eligible state", VerifyCancellationTruthTable),
     ("stand selection ignores unreachable, stale, and late routes", VerifyStandSelectionSafety),
     ("stand selection is deterministic and avoids overload when possible", VerifyStandSelectionOrder),
@@ -143,6 +149,126 @@ static void VerifySupportedRadiusBoundaries()
     }
 }
 
+static void VerifyNumericSettingsBounds()
+{
+    TaxiStandNumericSettings low = TaxiStandPolicy.NormalizeNumericSettings(
+        int.MinValue,
+        int.MinValue,
+        int.MinValue,
+        int.MinValue,
+        int.MinValue);
+    Equal(TaxiStandPolicy.MinimumPickupRadiusMeters, low.PickupRadiusMeters);
+    Equal(TaxiStandSupplyPolicy.MinimumManagedTaxiLimit, low.MaximumManagedTaxisPerStand);
+    Equal(TaxiStandPolicy.MinimumSoftQueueLimit, low.SoftQueueLimit);
+    Equal(TaxiStandPolicy.MinimumHardQueueLimit, low.HardQueueLimit);
+    Equal(TaxiStandPolicy.MinimumCrowdingMarkupPercent, low.MaximumCrowdingMarkupPercent);
+
+    TaxiStandNumericSettings high = TaxiStandPolicy.NormalizeNumericSettings(
+        int.MaxValue,
+        int.MaxValue,
+        int.MaxValue,
+        int.MaxValue,
+        int.MaxValue);
+    Equal(TaxiStandPolicy.MaximumPickupRadiusMeters, high.PickupRadiusMeters);
+    Equal(TaxiStandSupplyPolicy.MaximumManagedTaxiLimit, high.MaximumManagedTaxisPerStand);
+    Equal(TaxiStandPolicy.MaximumSoftQueueLimit, high.SoftQueueLimit);
+    Equal(TaxiStandPolicy.MaximumHardQueueLimit, high.HardQueueLimit);
+    Equal(TaxiStandPolicy.MaximumCrowdingMarkupPercent, high.MaximumCrowdingMarkupPercent);
+}
+
+static void VerifyNumericSettingsOrdering()
+{
+    TaxiStandNumericSettings valid = TaxiStandPolicy.NormalizeNumericSettings(
+        200,
+        4,
+        12,
+        30,
+        150);
+    Equal(new TaxiStandNumericSettings(200, 4, 12, 30, 150), valid);
+
+    TaxiStandNumericSettings reversed = TaxiStandPolicy.NormalizeNumericSettings(
+        200,
+        4,
+        100,
+        2,
+        150);
+    Equal(100, reversed.SoftQueueLimit);
+    Equal(101, reversed.HardQueueLimit);
+}
+
+static void VerifyGridCellPacking()
+{
+    var keys = new HashSet<long>();
+    for (int x = -16; x <= 16; x++)
+    {
+        for (int z = -16; z <= 16; z++)
+        {
+            Equal(true, keys.Add(TaxiStandPolicy.PackGridCell(x, z)));
+        }
+    }
+
+    Equal(33 * 33, keys.Count);
+    Equal(0L, TaxiStandPolicy.PackGridCell(0, 0));
+    Equal(-1L, TaxiStandPolicy.PackGridCell(-1, -1));
+
+    int[] extremes = { int.MinValue, -1, 0, int.MaxValue };
+    keys.Clear();
+    foreach (int x in extremes)
+    {
+        foreach (int z in extremes)
+        {
+            Equal(true, keys.Add(TaxiStandPolicy.PackGridCell(x, z)));
+        }
+    }
+
+    Equal(extremes.Length * extremes.Length, keys.Count);
+}
+
+static void VerifyStandSignature()
+{
+    var positions = new (uint X, uint Y, uint Z)[]
+    {
+        (0x3F800000u, 0x40000000u, 0x40400000u),
+        (0xC0800000u, 0u, 0x40A00000u),
+        (0x41200000u, 0xC1200000u, 0x3E800000u),
+    };
+
+    ulong forward = StandSignature(positions);
+    ulong reordered = StandSignature(new[] { positions[2], positions[0], positions[1] });
+    ulong moved = StandSignature(new[]
+    {
+        positions[0],
+        positions[1],
+        (positions[2].X, positions[2].Y, positions[2].Z + 1u),
+    });
+    ulong duplicated = StandSignature(new[]
+    {
+        positions[0],
+        positions[1],
+        positions[2],
+        positions[2],
+    });
+
+    Equal(forward, reordered);
+    Equal(false, forward == moved);
+    Equal(false, forward == duplicated);
+    Throws<ArgumentOutOfRangeException>(() =>
+        TaxiStandPolicy.FinalizeStandPositionSignature(0, -1));
+}
+
+static ulong StandSignature(IEnumerable<(uint X, uint Y, uint Z)> positions)
+{
+    ulong aggregate = 0;
+    int count = 0;
+    foreach ((uint x, uint y, uint z) in positions)
+    {
+        aggregate = TaxiStandPolicy.AccumulateStandPositionSignature(aggregate, x, y, z);
+        count++;
+    }
+
+    return TaxiStandPolicy.FinalizeStandPositionSignature(aggregate, count);
+}
+
 static void VerifyCancellationTruthTable()
 {
     int eligibleStates = 0;
@@ -152,15 +278,22 @@ static void VerifyCancellationTruthTable()
         {
             foreach (bool laneIsSuppressed in new[] { false, true })
             {
-                bool actual = TaxiStandPolicy.ShouldCancelPendingCurbRide(
-                    featureEnabled,
-                    hasAssignedRequest,
-                    laneIsSuppressed);
-                bool expected = featureEnabled && !hasAssignedRequest && laneIsSuppressed;
-                Equal(expected, actual);
-                if (actual)
+                foreach (bool pathCanReplan in new[] { false, true })
                 {
-                    eligibleStates++;
+                    bool actual = TaxiStandPolicy.ShouldCancelPendingCurbRide(
+                        featureEnabled,
+                        hasAssignedRequest,
+                        laneIsSuppressed,
+                        pathCanReplan);
+                    bool expected = featureEnabled
+                        && !hasAssignedRequest
+                        && laneIsSuppressed
+                        && pathCanReplan;
+                    Equal(expected, actual);
+                    if (actual)
+                    {
+                        eligibleStates++;
+                    }
                 }
             }
         }
