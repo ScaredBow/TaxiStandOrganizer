@@ -1,0 +1,46 @@
+name: Feature request
+description: Propose a focused, save-safe improvement.
+title: "[Feature]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Version 0.1 deliberately favors narrow, reversible routing changes. Describe the player problem first and account for save, assignment, and restoration safety.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem to solve
+      description: What happens in the game, where does it happen, and why are current settings or road design insufficient?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Describe observable behavior rather than a specific implementation when possible.
+    validations:
+      required: true
+
+  - type: textarea
+    id: safety
+    attributes:
+      label: Safety and compatibility
+      description: How should assigned trips, save/reload, disable/removal, other taxi mods, and malformed or missing game data behave?
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance scenario
+      description: Give a before/after terminal or stand scenario that would demonstrate success without creating a new gridlock failure.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Include road-layout, stand-placement, settings, or smaller policy alternatives already tried.

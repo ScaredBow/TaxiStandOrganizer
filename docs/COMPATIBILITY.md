@@ -1,0 +1,45 @@
+# Compatibility and removal
+
+## Expected to coexist
+
+- vehicle appearance and livery mods;
+- taxi capacity changes that do not replace taxi dispatch/pathfinding;
+- road tools that regenerate lanes, provided vanilla taxi availability continues to run; and
+- transport-line scheduling mods that do not alter taxi stands.
+
+Because the game stores curb taxi availability for an entire lane, any parking
+lane whose curve touches the configured catchment is protected along its full
+length. Prefer shorter access-road segments around terminals when precise
+boundaries matter.
+
+Taxi Stand Organizer does not replace a vanilla simulation system and does not use Harmony patches.
+
+## Possible conflicts
+
+| Other mod behavior | Effect | Recommendation |
+|---|---|---|
+| Replaces `ResidentAISystem` or `RideNeederSystem` | System ordering or empty-request handoff may differ | Test carefully; report the exact mod/version |
+| Writes `ParkingLane.m_TaxiAvailability` | Last writer controls the curb transition | Do not combine until an explicit compatibility rule exists |
+| Changes `TaxiStand.m_StartingFee` occasionally | Detected and adopted as the new baseline | Normally safe |
+| Changes taxi-stand fees every frame | Two systems may fight over the value | Disable **Reduce demand at overloaded stands** in one mod |
+| Removes `TransportStop`/prefab data from custom stands | Those stands are not recognized | Custom asset author should retain taxi `TransportStopData` |
+
+Realistic Path Finding has its own taxi-stand crowding option in some versions. Use only one crowding-price feature.
+
+## Safe disable and removal
+
+1. Turn off **Enable Taxi Stand Organizer** in Options.
+2. Let the simulation run for several seconds. The queue-pressure system restores original stand fees and the curb system uses its ledger to restore changed lane transitions on their next updates.
+3. Confirm stand prices and taxi calls behave normally outside/inside the former catchment.
+4. Save, quit, remove the mod from the playset, and reload the save.
+
+Never remove a simulation mod for the first time on the only copy of an important city.
+
+## Version support
+
+| Game build | Official-toolchain compile | In-game matrix | Status |
+|---|---|---|---|
+| 1.6.0f1 | Not run | Not run | Provisional source target only |
+| Any other build | Not run | Not run | Unsupported and unevaluated |
+
+Internal taxi/pathfinding components are not a stable public API. Record an exact successful build and completed acceptance matrix before changing this table to “supported.” Rebuild and repeat every acceptance test after each game or Modding Toolchain update.

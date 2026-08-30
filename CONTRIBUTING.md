@@ -1,0 +1,171 @@
+# Contributing to Taxi Stand Organizer
+
+Thank you for helping improve Taxi Stand Organizer. This repository is an
+experimental Cities: Skylines II simulation-mod prototype, not a supported
+public release. Contributions should favor save safety, narrow changes, and
+evidence from the game version being targeted.
+
+## Project scope
+
+The current 0.1 scope is deliberately limited to:
+
+- suppressing the curb-taxi boarding transition on parking lanes near a
+  recognized passenger taxi stand;
+- cancelling only an empty, unassigned `RideNeeder` before the game creates a
+  taxi service request;
+- restoring every lane-availability and stand-fee value changed by the mod;
+- reducing demand at crowded taxi stands through a bounded fare signal; and
+- measuring whether those changes reduce congestion around transport hubs.
+
+The following are outside the 0.1 scope unless a maintainer agrees to a
+separate design first:
+
+- deleting, teleporting, despawning, or directly steering taxis;
+- cancelling or rewriting an already assigned taxi request;
+- replacing a complete vanilla AI, dispatch, or pathfinding system;
+- using Harmony to patch Burst-compiled simulation code;
+- globally disabling the Dispatch Center;
+- hard-assigning every citizen to a particular stand; and
+- implementing vehicle holding areas, stand reservations, or multi-stand
+  spillover control.
+
+## Before starting
+
+1. Search existing issues and pull requests for the same problem.
+2. For any non-trivial ECS, pathfinding, serialization, or compatibility
+   change, open an issue describing the proposed behavior and failure modes
+   before writing a large patch.
+3. Base compile-sensitive claims on the locally installed `Game.dll` and the
+   official Modding Toolchain matching the target game build. Community
+   decompilations are useful evidence but are not a stable API contract.
+4. Never use the only copy of an important city for development or testing.
+
+## Contribution workflow
+
+1. Create a focused branch from the current development branch.
+2. Keep commits small and avoid unrelated formatting or generated-file
+   changes.
+3. Add or update game-independent policy tests where the behavior can be
+   expressed without the game assemblies.
+4. Build with the official Cities: Skylines II Modding Toolchain on Windows
+   for the game build named in the pull request.
+5. Run the relevant in-game scenarios in [docs/TESTING.md](docs/TESTING.md) on
+   disposable save copies.
+6. Open a pull request that explains the change, the safety impact, the tests
+   performed, and any remaining uncertainty.
+
+A useful pull request includes:
+
+- the game build and Modding Toolchain version;
+- the mod commit tested;
+- before/after behavior and reproduction steps;
+- settings and other enabled simulation/pathfinding mods;
+- policy-test and toolchain-build results;
+- the in-game matrix rows exercised, at each tested simulation speed;
+- save/reload, disable, and restoration results for persistent-state changes;
+  and
+- relevant logs, screenshots, or a short recording, with personal information
+  removed.
+
+## Code style
+
+- Follow the existing C# style: four-space indentation, file-scoped
+  namespaces, nullable reference types, explicit names, and braces for control
+  flow.
+- Prefer small systems and pure policy helpers over broad patches or hidden
+  side effects.
+- Use enum members and component types rather than copied numeric values.
+- Document why ordering, serialization, or graph mutation is safe. Comments
+  should explain lifecycle assumptions rather than restate the code.
+- Dispose temporary native collections and use an allocator appropriate to
+  their lifetime.
+- Do not add dependencies or network access without prior discussion and a
+  clear need.
+
+## Simulation safety invariants
+
+Every game-facing change must preserve these invariants:
+
+1. A non-null `RideNeeder.m_RideRequest` is never removed or rewritten. An
+   assigned request may already be referenced by dispatch and vehicle state.
+2. The request safety net acts only on the exact parking lane currently owned
+   by curb-suppression state; it must not use a second, divergent radius test.
+3. Normal parking and the forward lane transition remain usable. Only the
+   verified taxi-boarding transition may be suppressed.
+4. Every persistent mutation has an exact restoration path for settings
+   changes, stand or road changes, save/load, mod disable, and mod unload.
+5. Entity handles cached in managed collections are cleared across world and
+   city transitions. Serialized state belongs on entities and must be
+   versioned.
+6. Queries exclude `Deleted`, `Destroyed`, and `Temp` entities where
+   appropriate, and component access respects ECS job dependencies.
+7. Unknown, malformed, or version-mismatched data fails safely. It must not
+   delete citizens or vehicles, orphan requests, or leave a restoration value
+   silently unrecoverable.
+8. An unconditional `ResidentFlags.IgnoreTaxi` is not a normal replan tool: it
+   can also remove taxi-stand routing. Any emergency fallback needs a bounded,
+   tested state transition.
+9. No taxi is deleted, teleported, or despawned to resolve congestion.
+
+Ordering-sensitive changes must verify the actual target build. The intended
+handoff is that curb graph suppression follows vanilla taxi availability, and
+empty-request cancellation runs after resident processing but before
+`RideNeederSystem` consumes the marker.
+
+## Tests
+
+Run the game-independent policy suite from the repository root:
+
+```text
+dotnet run --project tests/TaxiStandOrganizer.PolicyTests/TaxiStandOrganizer.PolicyTests.csproj
+```
+
+Policy tests are necessary but do not validate ECS field layouts, system
+ordering, path-graph updates, serialization, or save restoration. A change to
+any game-facing system also requires:
+
+- a successful Release build using the matching official Modding Toolchain;
+- testing on a copy of a save with a Dispatch Center and recognized taxi
+  stands;
+- the applicable [in-game acceptance matrix](docs/TESTING.md), including 1x,
+  2x, and 4x simulation speed;
+- save/reload and immediate-disable restoration tests; and
+- a compatibility pass with no other simulation mods before testing known
+  combinations.
+
+## Reporting ordinary bugs
+
+Use a GitHub issue for non-security bugs. Include, when available:
+
+- game version, platform, Modding Toolchain version, and mod commit/version;
+- a complete enabled-mod list and playset information;
+- Taxi Stand Organizer settings;
+- city population and the affected asset or transport hub;
+- exact reproduction steps and whether the issue survives save/reload;
+- whether the taxi request was unassigned or already assigned;
+- expected and actual behavior;
+- logs with diagnostic logging enabled; and
+- a minimal save, screenshot, or recording if it can be shared safely.
+
+Do not report a vulnerability in a public issue. Follow
+[SECURITY.md](SECURITY.md) instead.
+
+## No-public-release gate
+
+**Do not redistribute compiled builds, create a release tag, advertise a
+downloadable build, or upload this mod to Paradox Mods or another binary
+distribution channel yet.** Publishing the experimental source repository is
+not approval for a playable release. A binary release is not authorized until
+all of the following have happened:
+
+1. the project builds with the official Modding Toolchain matching the stated
+   supported game version;
+2. the complete in-game matrix in [docs/TESTING.md](docs/TESTING.md) passes on
+   real saves, including save/load, disable, restoration, and simulation-speed
+   cases;
+3. no unresolved issue can orphan a request, strand a citizen, corrupt a save,
+   or leave modified lane/fee state unrestored; and
+4. a maintainer explicitly approves the release.
+
+Until that gate passes, all builds are private experimental test builds and
+must be used only on disposable copies of saves.

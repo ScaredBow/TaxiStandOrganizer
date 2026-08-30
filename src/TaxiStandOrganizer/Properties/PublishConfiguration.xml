@@ -1,0 +1,16 @@
+<Publish>
+  <!-- Populated by Paradox Mods after the first private upload. -->
+  <ModId Value="" />
+  <DisplayName Value="Taxi Stand Organizer" />
+  <ShortDescription Value="Designed to block nearby curb taxi calls and reduce taxi demand at overloaded transport hubs." />
+  <LongDescription>
+Taxi Stand Organizer is designed to prevent new curbside taxi calls near taxi stands, allowing citizens to re-plan toward the organized stand or another transport mode. The source includes guarded handling for unassigned calls and optional passenger-queue pressure relief for busy ferry and train terminals. Its systems are designed to leave assigned taxi trips unchanged and never delete taxis. Version 0.1 is an experimental source prototype intended for private testing after an official-toolchain build.
+  </LongDescription>
+  <Thumbnail Value="Properties/Thumbnail.png" />
+  <Tag Value="Code Mod" />
+  <ModVersion Value="0.1.0" />
+  <GameVersion Value="1.6.0f1" />
+  <ChangeLog Value="Initial source prototype intended for private testing." />
+  <!-- Keep private until the 1.6.0f1 compile and in-game acceptance matrix pass. -->
+  <AccessLevel Value="Private" />
+</Publish>

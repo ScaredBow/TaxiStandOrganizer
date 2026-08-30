@@ -1,0 +1,104 @@
+name: Bug report
+description: Report a reproducible Taxi Stand Organizer problem on a copied save.
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping test this experimental mod. Never reproduce a problem on the only copy of an important city. For a suspected vulnerability, stop here and use the private process in SECURITY.md.
+
+  - type: checkboxes
+    id: prerequisites
+    attributes:
+      label: Safety checks
+      options:
+        - label: I reproduced this on a backup or disposable copy of the save.
+          required: true
+        - label: I searched existing issues for the same problem.
+          required: true
+        - label: This report does not contain passwords, tokens, private local paths, or sensitive save data.
+          required: true
+
+  - type: input
+    id: game-version
+    attributes:
+      label: Game and toolchain version
+      description: "Exact Cities: Skylines II build, platform, and official Modding Toolchain version if built from source."
+      placeholder: "Game 1.6.0f1; Windows; Modding Toolchain …"
+    validations:
+      required: true
+
+  - type: input
+    id: mod-version
+    attributes:
+      label: Mod version or commit
+      description: Give the displayed mod version and exact commit SHA when possible.
+      placeholder: "0.1.0 / abc1234"
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: City and playset
+      description: Include city population, map, left- or right-hand traffic, affected hub/asset, mod settings, and a complete enabled-mod list.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: request-state
+    attributes:
+      label: Taxi request state
+      options:
+        - Empty or unassigned request
+        - Already assigned to a taxi
+        - No request visible
+        - Unknown
+    validations:
+      required: true
+
+  - type: input
+    id: simulation-speed
+    attributes:
+      label: Simulation speed
+      placeholder: "1x, 2x, 4x, or paused"
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Reproduction steps
+      description: Provide the smallest repeatable sequence, including save/reload or disable behavior when relevant.
+      placeholder: |
+        1. Load …
+        2. Wait for …
+        3. Observe …
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: restoration
+    attributes:
+      label: Save, disable, and restoration result
+      description: State whether the problem survives reload, whether the master switch was disabled, and whether stand fees and curb availability returned to normal.
+
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Logs and evidence
+      description: Paste a short redacted log excerpt or attach screenshots/recordings you have permission to share. Do not upload a private save by default.

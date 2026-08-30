@@ -1,0 +1,53 @@
+name: Compatibility report
+description: Report a reproducible interaction with another mod, asset, or game build.
+title: "[Compatibility]: "
+body:
+  - type: checkboxes
+    id: prerequisites
+    attributes:
+      label: Isolation checks
+      options:
+        - label: I used a backup or disposable save copy.
+          required: true
+        - label: I reproduced the scenario with Taxi Stand Organizer alone before enabling the suspected conflict.
+          required: true
+        - label: I tested the suspected conflict with no other simulation, traffic, taxi, or pathfinding mods enabled.
+          required: true
+
+  - type: input
+    id: versions
+    attributes:
+      label: Exact versions
+      description: Include the game build, toolchain, Taxi Stand Organizer commit/version, and conflicting mod/asset version.
+    validations:
+      required: true
+
+  - type: textarea
+    id: settings
+    attributes:
+      label: Settings and playset
+      description: List all settings for both projects and the complete test playset.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alone
+    attributes:
+      label: Result with Taxi Stand Organizer alone
+      description: Describe the same copied-save scenario without the suspected conflicting item.
+    validations:
+      required: true
+
+  - type: textarea
+    id: combined
+    attributes:
+      label: Result with both enabled
+      description: Give exact reproduction steps, expected/actual behavior, simulation speed, and save/reload or disable result.
+    validations:
+      required: true
+
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Redacted evidence
+      description: Include relevant log excerpts or media. Remove tokens, account names, and private local paths.
