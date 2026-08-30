@@ -7,7 +7,7 @@ All notable changes to Taxi Stand Organizer are documented here. The project fol
 ### Changed
 
 - Expanded the portable policy suite from 13 to 47 checks, including complete cancellation truth-table coverage, supported-radius boundaries, malformed settings, fee/demand ownership cleanup, monotonic/bounded fee sweeps, token-correlated stand assignment recovery, acknowledged cleanup/handoff, and conservative stand-supply gating.
-- Strengthened CI with warnings-as-errors, formatting verification, read-only permissions, disabled checkout credentials, release-metadata checks, and source-package hygiene checks.
+- Strengthened CI with warnings-as-errors, formatting verification, read-only permissions, disabled checkout credentials, immutable current action pins, release-metadata checks, and source-package hygiene checks.
 - Made malformed pickup radii fail closed and preserved newer taxi-stand fee writes from other systems during cleanup.
 - Recorded 1.6.0f1-specific citizen re-planning, U-turn, and large-city performance scenarios in the release evidence matrix.
 - Added a pure citizen-to-stand assignment state machine with deterministic reachable-stand selection, correlated asynchronous operations, bounded recovery, and explicit fail-open cleanup. It remains inactive until a safe game-facing boarding adapter is proven.
