@@ -46,10 +46,30 @@ The baseline fee and the last value written by the mod are kept separately while
 
 Restoration uses a separate ownership query requiring only `TaxiStand` and `TaxiStandFeeBaseline`. It does not require `WaitingPassengers`, because a custom-asset or topology change can remove passenger-count state while the mod-owned fee and its restoration baseline still exist. Such orphaned pressure state is restored on the next pressure-system update.
 
+## Stand supply gate
+
+`TaxiStandSupplyCapSystem` is intentionally narrower than physical admission control and is off by default. It runs every 16 simulation frames with a single ordering edge after `TaxiStandSystem`; it does not add a conflicting before-`TaxiDispatchSystem` edge because observed vanilla order places dispatch earlier. For each taxi stand it deduplicates and validates taxi `RouteVehicle` entries whose `CurrentRoute` is that stand, plus live `DispatchedRequest` entries whose `TaxiRequest` is type `Stand` and names that stand as seeker. When the combined count is at or above the configured limit and vanilla has set `TaxiStandFlags.RequireVehicles`, the system clears that flag.
+
+The gate has strict ownership boundaries:
+
+- it clears only `RequireVehicles` and never sets the flag;
+- it never changes `TaxiStand.m_TaxiRequest`, a request entity, `ServiceDispatch`, a taxi's `Target`, `CurrentRoute`, `PathOwner`, or taxi flags;
+- it validates referenced entities before counting them and ignores deleted or destroyed entries;
+- it leaves every already-dispatched, arriving, boarding, occupied, or returning taxi untouched; and
+- a serialized `TaxiStandDemandBaseline` marks a mod-owned clear. Below-limit, disable, orphan recovery, and unload remove that marker but never set `RequireVehicles` to true. Equality cannot distinguish the mod's false write from a later vanilla or third-party false write, so only vanilla may recompute positive demand.
+
+The count is a logical stand-supply count, not a measured number of curb berths. The game does not expose a verified physical taxi-stand capacity field in the evidence available to this repository. The gate therefore cannot reserve road space, spill taxis to another stand, or guarantee queue clearance. Public declarations do not prove that clearing `RequireVehicles` at this point suppresses a later dispatch. Its effectiveness depends on the exact 1.6.0f1 request/end-frame lifecycle and is a mandatory official-toolchain and in-game test gate.
+
+## Assignment policy core (not active in the game)
+
+`StandAssignmentPolicy` is a game-independent reducer for the more ambitious citizen-to-stand behavior. It models geometric eligibility, complete pedestrian-route probe snapshots, an atomic path commit, walking progress, alternate recovery, and a fail-open cooldown. Every asynchronous probe, commit, cleanup, and handoff is correlated by a monotonic non-zero operation token and topology version. A future adapter must recheck both phase and token in the same transaction that mutates citizen or path state, so a late command cannot affect a newer attempt or trip. An unacknowledged commit or handoff, feature disable, target/topology invalidation, or world transition enters acknowledged cleanup. Cleanup retains ownership until a matching acknowledgement; only a correlated handoff rejection may transition directly to an owned clear-and-probe retry.
+
+The reducer is included to make lifecycle and failure rules reviewable before touching citizen ECS state. No game-facing system invokes it. Current 1.6.* evidence shows that a pedestrian path ending at a taxi stand does not by itself construct the multimodal path elements and `TransportStopReached` state used for taxi boarding. Activating this policy before that handoff is proven could strand citizens, so guaranteed stand boarding remains a release blocker.
+
 ## Known boundary
 
 Straight-line minimum distance from the stand to each parking-lane curve defines the catchment. Taxi availability is stored per lane, so a lane that touches the catchment is protected along its full length; an unusually long lane can therefore lose curb pickup outside the nominal circle. This conservative tradeoff preserves the stricter rule that no point inside the circle remains a curb pickup. A stand separated by an impassable barrier could also protect a curb lane that is geographically close but not walkably close. The implementation uses a small spatial grid for efficient lookup and performs a bounded full reconciliation every 1,024 simulation frames so in-place road-geometry edits cannot remain stale indefinitely. A future version should replace straight-line admission with pedestrian path cost after the MVP is verified against real 1.6.0f1 saves.
 
-Removing a curb transition does not hard-assign a citizen to one chosen stand. Vanilla pathfinding can select the stand, another transport mode, or a route that walks outside the catchment before requesting a taxi. A guaranteed stand assignment would require temporary citizen destination state, arrival recovery, save migration, and careful handoff to `TransportStopReached`; that more invasive phase is intentionally deferred until the graph-level MVP is verified.
+Removing a curb transition does not hard-assign a citizen to one chosen stand. Vanilla pathfinding can select the stand, another transport mode, or a route that walks outside the catchment before requesting a taxi. The pure reducer defines temporary state, retries, and cleanup, but a production adapter still requires versioned serialization, real pedestrian probes, original-target restoration, and a proven handoff to `TransportStopReached`.
 
-The overload feature shapes passenger demand but does not directly meter inbound taxi vehicles, create off-street holding areas, or spill a full vehicle queue to a second stand. Version 0.1 should therefore be evaluated as a routing-and-demand fix, with physical taxi admission control as a possible second phase.
+The overload and supply features shape passenger demand and new stand requests, respectively. They do not meter physical inbound taxi berths, create off-street holding areas, or spill a full vehicle queue to a second stand. Version 0.1 must therefore be evaluated as a routing-and-supply-shaping prototype, not as verified physical taxi admission control.

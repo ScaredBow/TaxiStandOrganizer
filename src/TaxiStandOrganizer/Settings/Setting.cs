@@ -41,6 +41,18 @@ public sealed class Setting : ModSetting
     [SettingsUISection(MainSection, PressureGroup)]
     public bool QueuePressureEnabled { get; set; }
 
+    [SettingsUISection(MainSection, PressureGroup)]
+    public bool StandSupplyLimitEnabled { get; set; }
+
+    [SettingsUISlider(
+        min = TaxiStandSupplyPolicy.MinimumManagedTaxiLimit,
+        max = TaxiStandSupplyPolicy.MaximumManagedTaxiLimit,
+        step = 1,
+        scalarMultiplier = 1,
+        unit = Unit.kInteger)]
+    [SettingsUISection(MainSection, PressureGroup)]
+    public int MaximumManagedTaxisPerStand { get; set; }
+
     [SettingsUISlider(min = 1, max = 100, step = 1, scalarMultiplier = 1, unit = Unit.kInteger)]
     [SettingsUISection(MainSection, PressureGroup)]
     public int SoftQueueLimit { get; set; }
@@ -64,6 +76,10 @@ public sealed class Setting : ModSetting
         CancelPendingCurbCalls = true;
 
         QueuePressureEnabled = true;
+        // Opt-in until exact 1.6.0f1 ordering and terminal behavior pass the
+        // official-toolchain and copied-save acceptance gates.
+        StandSupplyLimitEnabled = false;
+        MaximumManagedTaxisPerStand = 4;
         SoftQueueLimit = 12;
         HardQueueLimit = 30;
         MaximumCrowdingMarkupPercent = 150;

@@ -3,7 +3,7 @@
 ## Expected to coexist
 
 - vehicle appearance and livery mods;
-- taxi capacity changes that do not replace taxi dispatch/pathfinding;
+- taxi capacity or supply changes that do not replace taxi dispatch/pathfinding;
 - road tools that regenerate lanes, provided vanilla taxi availability continues to run; and
 - transport-line scheduling mods that do not alter taxi stands.
 
@@ -22,14 +22,15 @@ Taxi Stand Organizer does not replace a vanilla simulation system and does not u
 | Writes `ParkingLane.m_TaxiAvailability` | Last writer controls the curb transition | Do not combine until an explicit compatibility rule exists |
 | Changes `TaxiStand.m_StartingFee` occasionally | Detected and adopted as the new baseline; cleanup preserves newer external writes | Normally safe |
 | Changes taxi-stand fees every frame | Two systems may fight over the value | Disable **Reduce demand at overloaded stands** in one mod |
+| Writes `TaxiStandFlags.RequireVehicles` | Two systems can create request churn or make the supply gate ineffective | Disable **Experimental stand-demand gate** in one mod |
 | Removes `TransportStop`/prefab data from custom stands | Those stands are not recognized | Custom asset author should retain taxi `TransportStopData` |
 
-Realistic Path Finding has its own taxi-stand crowding option in some versions. Use only one crowding-price feature.
+Realistic Path Finding has its own taxi-stand crowding option in some versions. Use only one crowding-price feature. Likewise, use only one mod that actively controls taxi-stand supply demand.
 
 ## Safe disable and removal
 
 1. Turn off **Enable Taxi Stand Organizer** in Options.
-2. Let the simulation run for several seconds. The queue-pressure system restores original stand fees and the curb system uses its ledger to restore changed lane transitions on their next updates.
+2. Let the simulation run for at least one 256-frame stand interval. The queue-pressure system restores original stand fees, the curb system uses its ledger to restore changed lane transitions, and the supply experiment removes its ownership markers without setting positive demand; vanilla recomputes that flag.
 3. Confirm stand prices and taxi calls behave normally outside/inside the former catchment.
 4. Save, quit, remove the mod from the playset, and reload the save.
 

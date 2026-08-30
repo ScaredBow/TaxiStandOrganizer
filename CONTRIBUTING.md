@@ -15,6 +15,8 @@ The current 0.1 scope is deliberately limited to:
   taxi service request;
 - restoring every lane-availability and stand-fee value changed by the mod;
 - reducing demand at crowded taxi stands through a bounded fare signal; and
+- limiting only new vanilla stand demand through the `RequireVehicles` flag,
+  without mutating active taxis or dispatches; and
 - measuring whether those changes reduce congestion around transport hubs.
 
 The following are outside the 0.1 scope unless a maintainer agrees to a
@@ -92,8 +94,11 @@ Every game-facing change must preserve these invariants:
    by curb-suppression state; it must not use a second, divergent radius test.
 3. Normal parking and the forward lane transition remain usable. Only the
    verified taxi-boarding transition may be suppressed.
-4. Every persistent mutation has an exact restoration path for settings
-   changes, stand or road changes, save/load, mod disable, and mod unload.
+4. Every persistent mutation has a tested cleanup or recovery path for settings
+   changes, stand or road changes, save/load, mod disable, and mod unload. An
+   exact prior value may be restored only when ownership is distinguishable;
+   stand-demand cleanup removes its marker without asserting positive demand
+   and leaves recomputation to vanilla.
 5. Entity handles cached in managed collections are cleared across world and
    city transitions. Serialized state belongs on entities and must be
    versioned.
@@ -106,11 +111,23 @@ Every game-facing change must preserve these invariants:
    can also remove taxi-stand routing. Any emergency fallback needs a bounded,
    tested state transition.
 9. No taxi is deleted, teleported, or despawned to resolve congestion.
+10. Stand supply control may clear only `TaxiStandFlags.RequireVehicles` after
+    validating live vanilla buffers. It must never rewrite taxi targets,
+    routes, dispatch buffers, or request ownership.
+11. An asynchronous command executor must recheck both policy phase and
+    operation token in the same transaction that mutates citizen or path state.
+12. A possibly applied but unacknowledged commit or handoff, feature disable,
+    target/topology invalidation, or world transition enters owned cleanup. It
+    cannot release that ownership before a matching cleanup acknowledgement
+    unless vanilla has already taken the trip.
 
 Ordering-sensitive changes must verify the actual target build. The intended
-handoff is that curb graph suppression follows vanilla taxi availability, and
+handoff is that curb graph suppression follows vanilla taxi availability,
 empty-request cancellation runs after resident processing but before
-`RideNeederSystem` consumes the marker.
+`RideNeederSystem` consumes the marker, and stand supply shaping has one
+ordering edge after `TaxiStandSystem`. Do not constrain it relative to
+`TaxiDispatchSystem` or reorder vanilla systems until the exact target-build
+lifecycle is proven.
 
 ## Tests
 

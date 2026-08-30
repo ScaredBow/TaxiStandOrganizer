@@ -15,7 +15,10 @@ This project distinguishes **source publication** from a **playable mod release*
 - Confirm `dotnet run --project tests/TaxiStandOrganizer.PolicyTests/TaxiStandOrganizer.PolicyTests.csproj -c Release` passes.
 - Confirm CI passes from a clean checkout.
 - Review the diff for generated output, game assemblies, save files, logs, local paths, tokens, and credentials. None belong in the repository or release archive.
-- Ensure every persistent mutation still has a tested restoration path.
+- Ensure every persistent mutation has a tested cleanup or recovery path.
+  Restore an exact prior value only when ownership is distinguishable; the
+  stand-demand experiment must remove its marker without asserting positive
+  demand and leave recomputation to vanilla.
 - Require review for any change to ECS ordering, request assignment, path transitions, or serialized components.
 
 ## 3. Build with the official toolchain
@@ -33,6 +36,8 @@ Complete every applicable row in [TESTING.md](TESTING.md) on disposable save cop
 - inside, outside, boundary-crossing, and overlapping catchments;
 - empty versus already-assigned taxi requests;
 - queue pressure below, between, and above thresholds;
+- stand-managed taxi counts below, exactly at, and above the supply limit, including end-frame request cleanup;
+- supply-gate disable, existing-dispatch preservation, and passenger-starvation monitoring;
 - 1x, 2x, and 4x simulation speeds;
 - citizen re-planning and taxi U-turn behavior affected by the 1.6.0f1 pathfinding changes;
 - save/reload, city switching, road redraw, stand deletion, immediate disable, and safe removal;

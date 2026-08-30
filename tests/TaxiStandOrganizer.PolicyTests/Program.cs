@@ -4,25 +4,20 @@ var tests = new (string Name, Action Run)[]
 {
     ("radius includes its boundary", () =>
         Equal(true, TaxiStandPolicy.IsWithinRadiusSquared(40_000f, 200f))),
-
     ("radius excludes a point just outside its boundary", () =>
         Equal(false, TaxiStandPolicy.IsWithinRadiusSquared(40_000.01f, 200f))),
-
     ("radius rejects a negative squared distance", () =>
         Equal(false, TaxiStandPolicy.IsWithinRadiusSquared(-1f, 200f))),
-
     ("radius rejects non-numeric inputs", () =>
     {
         Equal(false, TaxiStandPolicy.IsWithinRadiusSquared(float.NaN, 200f));
         Equal(false, TaxiStandPolicy.IsWithinRadiusSquared(100f, float.NaN));
     }),
-
     ("invalid radius disables the catchment", () =>
     {
         Equal(false, TaxiStandPolicy.IsWithinRadiusSquared(0f, 0f));
         Equal(false, TaxiStandPolicy.IsWithinRadiusSquared(0f, -25f));
     }),
-
     ("out-of-range radius settings fail closed", () =>
     {
         Equal(false, TaxiStandPolicy.IsSupportedPickupRadius(int.MinValue));
@@ -33,71 +28,74 @@ var tests = new (string Name, Action Run)[]
         Equal(false, TaxiStandPolicy.IsSupportedPickupRadius(int.MaxValue));
         Equal(false, TaxiStandPolicy.IsWithinRadiusSquared(0f, int.MaxValue));
     }),
-
     ("all supported radius boundaries are stable", VerifySupportedRadiusBoundaries),
-
     ("unassigned curb call is eligible", () =>
         Equal(true, TaxiStandPolicy.ShouldCancelPendingCurbRide(true, false, true))),
-
     ("assigned request is never cancelled", () =>
         Equal(false, TaxiStandPolicy.ShouldCancelPendingCurbRide(true, true, true))),
-
     ("disabled feature never cancels", () =>
         Equal(false, TaxiStandPolicy.ShouldCancelPendingCurbRide(false, false, true))),
-
     ("unsuppressed lane is never cancelled", () =>
         Equal(false, TaxiStandPolicy.ShouldCancelPendingCurbRide(true, false, false))),
-
     ("curb cancellation truth table has exactly one eligible state", VerifyCancellationTruthTable),
-
+    ("stand selection ignores unreachable, stale, and late routes", VerifyStandSelectionSafety),
+    ("stand selection is deterministic and avoids overload when possible", VerifyStandSelectionOrder),
+    ("citizen assignment completes probe, atomic commit, walk, and handoff", VerifyCitizenAssignmentLifecycle),
+    ("assigned and in-vehicle citizens remain vanilla-owned", VerifyCitizenOwnershipGuard),
+    ("rejected citizen commit probes an alternate stand", VerifyCitizenAlternateRecovery),
+    ("late probe and apply results cannot advance current work", VerifyCitizenTokenCorrelation),
+    ("stale citizen commands fail phase-and-token preconditions", VerifyCitizenCommandPreconditions),
+    ("operation tokens remain monotonic across citizen trips", VerifyCitizenCrossTripTokens),
+    ("same-frame applied paths remain owned during invalidation", VerifyCitizenAppliedInvalidation),
+    ("citizen retries are bounded by a fail-open cooldown", VerifyCitizenRetryLimit),
+    ("committed citizen recovery survives curb-marker removal", VerifyCitizenPathFailureRecovery),
+    ("final committed failure clears the mod path before fail-open", VerifyCitizenFinalFailureCleanup),
+    ("owned retry exhaustion restores vanilla from every phase", VerifyCitizenOwnedRetryCleanup),
+    ("cleanup remains owned until a correlated acknowledgement", VerifyCitizenCleanupAcknowledgement),
+    ("feature disable cleans up an owned walking path", VerifyCitizenDisableCleanup),
+    ("citizen world changes and maximum ticks fail safely", VerifyCitizenWorldAndTickSafety),
     ("fee cleanup restores only this mod's last write", () =>
     {
         Equal(true, TaxiStandPolicy.ShouldRestoreCrowdingFee(250, 100, 250));
         Equal(false, TaxiStandPolicy.ShouldRestoreCrowdingFee(100, 100, 250));
         Equal(false, TaxiStandPolicy.ShouldRestoreCrowdingFee(175, 100, 250));
     }),
-
     ("fee is unchanged below soft limit", () =>
         Equal((ushort)100, TaxiStandPolicy.ComputeCrowdingFee(100, 12, 12, 30, 150))),
-
     ("fee interpolates between limits", () =>
         Equal((ushort)175, TaxiStandPolicy.ComputeCrowdingFee(100, 21, 12, 30, 150))),
-
     ("fee reaches maximum at hard limit", () =>
         Equal((ushort)250, TaxiStandPolicy.ComputeCrowdingFee(100, 30, 12, 30, 150))),
-
     ("fee stays capped above hard limit", () =>
         Equal((ushort)250, TaxiStandPolicy.ComputeCrowdingFee(100, 500, 12, 30, 150))),
-
     ("fee never overflows ushort", () =>
         Equal(ushort.MaxValue, TaxiStandPolicy.ComputeCrowdingFee(ushort.MaxValue, 500, 1, 2, 400))),
-
     ("zero base fee remains zero", () =>
         Equal((ushort)0, TaxiStandPolicy.ComputeCrowdingFee(0, 500, 12, 30, 150))),
-
     ("negative inputs cannot create crowding pressure", () =>
     {
         Equal((ushort)100, TaxiStandPolicy.ComputeCrowdingFee(100, -1, 12, 30, 150));
         Equal((ushort)100, TaxiStandPolicy.ComputeCrowdingFee(100, 50, 12, 30, -1));
     }),
-
     ("bad hard limit is normalized", () =>
         Equal((ushort)200, TaxiStandPolicy.ComputeCrowdingFee(100, 11, 10, 5, 100))),
-
     ("maximum integer soft limit cannot overflow normalization", () =>
         Equal(
             (ushort)100,
             TaxiStandPolicy.ComputeCrowdingFee(100, int.MaxValue, int.MaxValue, int.MaxValue, 150))),
-
     ("maximum integer markup saturates safely", () =>
         Equal(
             ushort.MaxValue,
             TaxiStandPolicy.ComputeCrowdingFee(100, 30, 12, 30, int.MaxValue))),
-
     ("half-unit crowding fee rounds away from zero", () =>
         Equal((ushort)2, TaxiStandPolicy.ComputeCrowdingFee(1, 1, 0, 2, 100))),
-
     ("crowding fee is monotonic and bounded across supported settings", VerifyFeeInvariants),
+    ("managed taxi limit accepts only supported settings", VerifySupplyLimitBoundaries),
+    ("stand supply gate clears demand exactly at the limit", VerifySupplyLimitBoundary),
+    ("stand supply gate preserves demand below the limit", VerifySupplyBelowLimit),
+    ("disabled or inactive stand demand is never rewritten", VerifySupplyOwnershipGuards),
+    ("invalid supply evidence fails open", VerifySupplyInvalidEvidence),
+    ("managed taxi observations saturate without overflow", VerifySupplySaturation),
 };
 
 int failures = 0;
@@ -140,7 +138,6 @@ static void VerifySupportedRadiusBoundaries()
 static void VerifyCancellationTruthTable()
 {
     int eligibleStates = 0;
-
     foreach (bool featureEnabled in new[] { false, true })
     {
         foreach (bool hasAssignedRequest in new[] { false, true })
@@ -153,7 +150,6 @@ static void VerifyCancellationTruthTable()
                     laneIsSuppressed);
                 bool expected = featureEnabled && !hasAssignedRequest && laneIsSuppressed;
                 Equal(expected, actual);
-
                 if (actual)
                 {
                     eligibleStates++;
@@ -181,7 +177,6 @@ static void VerifyFeeInvariants()
                 foreach (int markup in markups)
                 {
                     ushort previous = baseFee;
-
                     for (int waiting = 0; waiting <= 250; waiting++)
                     {
                         ushort actual = TaxiStandPolicy.ComputeCrowdingFee(
@@ -190,7 +185,6 @@ static void VerifyFeeInvariants()
                             softLimit,
                             hardLimit,
                             markup);
-
                         if (actual < baseFee)
                         {
                             throw new InvalidOperationException(
@@ -209,4 +203,946 @@ static void VerifyFeeInvariants()
             }
         }
     }
+}
+
+static void VerifyStandSelectionSafety()
+{
+    var options = new[]
+    {
+        StandRoute(1, RouteProbeStatus.Unreachable, token: 7, topology: 10, cost: 1),
+        StandRoute(2, RouteProbeStatus.Reachable, token: 7, topology: 9, cost: 1),
+        StandRoute(3, RouteProbeStatus.Reachable, token: 7, topology: 10, cost: 100),
+        StandRoute(4, RouteProbeStatus.Reachable, token: 7, topology: 10, cost: -1),
+        StandRoute(5, RouteProbeStatus.Reachable, token: 6, topology: 10, cost: 1),
+    };
+
+    StandSelection result = StandAssignmentPolicy.SelectBestReachableStand(
+        options,
+        expectedOperationToken: 7,
+        currentTopologyVersion: 10,
+        excludedStandId: 0,
+        overloadPassengerThreshold: 12);
+    Equal(true, result.Found);
+    Equal((ulong)3, result.Option.StandId);
+}
+
+static void VerifyStandSelectionOrder()
+{
+    var options = new[]
+    {
+        StandRoute(20, RouteProbeStatus.Reachable, token: 1, topology: 7, cost: 1, waiting: 50),
+        StandRoute(30, RouteProbeStatus.Reachable, token: 1, topology: 7, cost: 100, waiting: 2),
+        StandRoute(10, RouteProbeStatus.Reachable, token: 1, topology: 7, cost: 100, waiting: 2),
+    };
+
+    StandSelection result = StandAssignmentPolicy.SelectBestReachableStand(
+        options,
+        expectedOperationToken: 1,
+        currentTopologyVersion: 7,
+        excludedStandId: 0,
+        overloadPassengerThreshold: 12);
+    Equal((ulong)10, result.Option.StandId);
+
+    StandSelection excluded = StandAssignmentPolicy.SelectBestReachableStand(
+        options,
+        expectedOperationToken: 1,
+        currentTopologyVersion: 7,
+        excludedStandId: 10,
+        overloadPassengerThreshold: 12);
+    Equal((ulong)30, excluded.Option.StandId);
+}
+
+static void VerifyCitizenAssignmentLifecycle()
+{
+    CitizenStandPolicyConfig config = CitizenStandPolicyConfig.Default;
+    CitizenStandObservation observation = CitizenObservation(now: 10);
+    CitizenStandDecision probe = StandAssignmentPolicy.Advance(
+        default,
+        observation,
+        Array.Empty<StandRouteOption>(),
+        config);
+    Equal(CitizenStandPhase.Probing, probe.NextState.Phase);
+    Equal(CitizenStandCommand.ProbeWalkingRoutes, probe.Command);
+
+    var routes = new[]
+    {
+        StandRoute(
+            44,
+            RouteProbeStatus.Reachable,
+            probe.OperationToken,
+            topology: 7,
+            cost: 80),
+    };
+    CitizenStandDecision commit = StandAssignmentPolicy.Advance(
+        probe.NextState,
+        observation with
+        {
+            NowTick = 11,
+            RouteProbeComplete = true,
+            RouteProbeOperationToken = probe.OperationToken,
+        },
+        routes,
+        config);
+    Equal(CitizenStandPhase.CommitPending, commit.NextState.Phase);
+    Equal(CitizenStandCommand.CommitWalkingPath, commit.Command);
+    Equal((ulong)44, commit.TargetStandId);
+
+    CitizenStandDecision walking = StandAssignmentPolicy.Advance(
+        commit.NextState,
+        observation with
+        {
+            NowTick = 12,
+            HasCurbTaxiIntent = false,
+            TargetStillValid = true,
+            LastApplyOperationToken = commit.OperationToken,
+            LastApplyStatus = AssignmentApplyStatus.Applied,
+        },
+        routes,
+        config);
+    Equal(CitizenStandPhase.Walking, walking.NextState.Phase);
+    Equal(true, walking.NextState.OwnsCommittedTrip);
+    Equal(CitizenStandDecisionReason.CommitApplied, walking.Reason);
+
+    CitizenStandDecision handoffRequest = StandAssignmentPolicy.Advance(
+        walking.NextState,
+        observation with
+        {
+            NowTick = 13,
+            HasCurbTaxiIntent = false,
+            TargetReached = true,
+            TargetStillValid = true,
+        },
+        routes,
+        config);
+    Equal(CitizenStandPhase.HandoffPending, handoffRequest.NextState.Phase);
+    Equal(CitizenStandCommand.HandOffAtStand, handoffRequest.Command);
+    Equal((ulong)44, handoffRequest.TargetStandId);
+
+    CitizenStandDecision handoff = StandAssignmentPolicy.Advance(
+        handoffRequest.NextState,
+        observation with
+        {
+            NowTick = 14,
+            HasCurbTaxiIntent = false,
+            LastApplyOperationToken = handoffRequest.OperationToken,
+            LastApplyStatus = AssignmentApplyStatus.Applied,
+        },
+        routes,
+        config);
+    Equal(CitizenStandPhase.Unmanaged, handoff.NextState.Phase);
+    Equal(CitizenStandDecisionReason.StandReached, handoff.Reason);
+}
+
+static void VerifyCitizenOwnershipGuard()
+{
+    CitizenStandState state = CitizenState(
+        CitizenStandPhase.Walking,
+        target: 9,
+        deadline: 100,
+        ownsCommitted: true);
+    CitizenStandPolicyConfig config = CitizenStandPolicyConfig.Default;
+    CitizenStandDecision assigned = StandAssignmentPolicy.Advance(
+        state,
+        CitizenObservation(now: 20) with { HasAssignedRideRequest = true },
+        Array.Empty<StandRouteOption>(),
+        config);
+    Equal(CitizenStandCommand.PreserveVanilla, assigned.Command);
+    Equal(CitizenStandPhase.Unmanaged, assigned.NextState.Phase);
+
+    CitizenStandDecision occupied = StandAssignmentPolicy.Advance(
+        state,
+        CitizenObservation(now: 20) with { IsInVehicle = true },
+        Array.Empty<StandRouteOption>(),
+        config);
+    Equal(CitizenStandCommand.PreserveVanilla, occupied.Command);
+    Equal(CitizenStandPhase.Unmanaged, occupied.NextState.Phase);
+}
+
+static void VerifyCitizenAlternateRecovery()
+{
+    CitizenStandState pending = CitizenState(
+        CitizenStandPhase.CommitPending,
+        target: 1,
+        operationToken: 2,
+        deadline: 100);
+    CitizenStandPolicyConfig config = CitizenStandPolicyConfig.Default;
+    CitizenStandObservation observation = CitizenObservation(now: 20) with
+    {
+        TargetStillValid = true,
+        LastApplyOperationToken = 2,
+        LastApplyStatus = AssignmentApplyStatus.Rejected,
+    };
+    CitizenStandDecision recovery = StandAssignmentPolicy.Advance(
+        pending,
+        observation,
+        Array.Empty<StandRouteOption>(),
+        config);
+    Equal(CitizenStandPhase.Probing, recovery.NextState.Phase);
+    Equal((ulong)1, recovery.NextState.LastFailedStandId);
+    Equal((byte)1, recovery.NextState.Attempts);
+
+    var routes = new[]
+    {
+        StandRoute(1, RouteProbeStatus.Reachable, recovery.OperationToken, topology: 7, cost: 1),
+        StandRoute(2, RouteProbeStatus.Reachable, recovery.OperationToken, topology: 7, cost: 2),
+    };
+    CitizenStandDecision alternate = StandAssignmentPolicy.Advance(
+        recovery.NextState,
+        observation with
+        {
+            NowTick = 21,
+            LastApplyStatus = AssignmentApplyStatus.None,
+            RouteProbeComplete = true,
+            RouteProbeOperationToken = recovery.OperationToken,
+        },
+        routes,
+        config);
+    Equal((ulong)2, alternate.TargetStandId);
+}
+
+static void VerifyCitizenTokenCorrelation()
+{
+    CitizenStandState probing = CitizenState(
+        CitizenStandPhase.Probing,
+        operationToken: 10,
+        deadline: 100);
+    CitizenStandDecision incomplete = StandAssignmentPolicy.Advance(
+        probing,
+        CitizenObservation(now: 19),
+        new[] { StandRoute(3, RouteProbeStatus.Reachable, token: 10, topology: 7, cost: 1) },
+        CitizenStandPolicyConfig.Default);
+    Equal(CitizenStandPhase.Probing, incomplete.NextState.Phase);
+    Equal(CitizenStandDecisionReason.AwaitingProbe, incomplete.Reason);
+
+    CitizenStandObservation staleProbe = CitizenObservation(now: 20) with
+    {
+        RouteProbeComplete = true,
+        RouteProbeOperationToken = 9,
+    };
+    CitizenStandDecision awaitingProbe = StandAssignmentPolicy.Advance(
+        probing,
+        staleProbe,
+        new[] { StandRoute(4, RouteProbeStatus.Reachable, token: 9, topology: 7, cost: 1) },
+        CitizenStandPolicyConfig.Default);
+    Equal(CitizenStandPhase.Probing, awaitingProbe.NextState.Phase);
+    Equal(CitizenStandDecisionReason.AwaitingProbe, awaitingProbe.Reason);
+
+    CitizenStandState pending = CitizenState(
+        CitizenStandPhase.CommitPending,
+        target: 4,
+        operationToken: 11,
+        deadline: 100);
+    CitizenStandDecision awaitingCommit = StandAssignmentPolicy.Advance(
+        pending,
+        CitizenObservation(now: 20) with
+        {
+            LastApplyOperationToken = 10,
+            LastApplyStatus = AssignmentApplyStatus.Applied,
+        },
+        Array.Empty<StandRouteOption>(),
+        CitizenStandPolicyConfig.Default);
+    Equal(CitizenStandPhase.CommitPending, awaitingCommit.NextState.Phase);
+    Equal(CitizenStandDecisionReason.AwaitingCommit, awaitingCommit.Reason);
+}
+
+static void VerifyCitizenCrossTripTokens()
+{
+    CitizenStandState oldTrip = CitizenState(
+        CitizenStandPhase.CommitPending,
+        target: 4,
+        operationToken: 12,
+        deadline: 100);
+    CitizenStandDecision released = StandAssignmentPolicy.Advance(
+        oldTrip,
+        CitizenObservation(now: 20) with { HasAssignedRideRequest = true },
+        Array.Empty<StandRouteOption>(),
+        CitizenStandPolicyConfig.Default);
+    Equal(CitizenStandPhase.Unmanaged, released.NextState.Phase);
+    Equal((uint)13, released.NextState.OperationToken);
+
+    CitizenStandDecision nextTrip = StandAssignmentPolicy.Advance(
+        released.NextState,
+        CitizenObservation(now: 21),
+        Array.Empty<StandRouteOption>(),
+        CitizenStandPolicyConfig.Default);
+    Equal((uint)14, nextTrip.OperationToken);
+
+    CitizenStandDecision stale = StandAssignmentPolicy.Advance(
+        nextTrip.NextState,
+        CitizenObservation(now: 22) with
+        {
+            RouteProbeComplete = true,
+            RouteProbeOperationToken = 1,
+        },
+        new[] { StandRoute(9, RouteProbeStatus.Reachable, token: 1, topology: 7, cost: 1) },
+        CitizenStandPolicyConfig.Default);
+    Equal(CitizenStandPhase.Probing, stale.NextState.Phase);
+    Equal(CitizenStandDecisionReason.AwaitingProbe, stale.Reason);
+}
+
+static void VerifyCitizenAppliedInvalidation()
+{
+    CitizenStandState pending = CitizenState(
+        CitizenStandPhase.CommitPending,
+        target: 4,
+        operationToken: 8,
+        deadline: 100);
+    CitizenStandObservation applied = CitizenObservation(now: 20) with
+    {
+        HasCurbTaxiIntent = false,
+        LastApplyOperationToken = 8,
+        LastApplyStatus = AssignmentApplyStatus.Applied,
+    };
+
+    CitizenStandDecision topologyChanged = StandAssignmentPolicy.Advance(
+        pending,
+        applied with { TopologyVersion = 9 },
+        Array.Empty<StandRouteOption>(),
+        CitizenStandPolicyConfig.Default);
+    Equal(CitizenStandCommand.ClearModPathAndProbe, topologyChanged.Command);
+    Equal(true, topologyChanged.NextState.OwnsCommittedTrip);
+
+    CitizenStandDecision targetInvalid = StandAssignmentPolicy.Advance(
+        pending,
+        applied with { TargetStillValid = false },
+        Array.Empty<StandRouteOption>(),
+        CitizenStandPolicyConfig.Default);
+    Equal(CitizenStandCommand.ClearModPathAndPreserveVanilla, targetInvalid.Command);
+    Equal(CitizenStandPhase.CleanupPending, targetInvalid.NextState.Phase);
+    Equal(true, targetInvalid.NextState.OwnsCommittedTrip);
+}
+
+static void VerifyCitizenCommandPreconditions()
+{
+    CitizenStandState pending = CitizenState(
+        CitizenStandPhase.CommitPending,
+        target: 4,
+        operationToken: 11,
+        deadline: 20);
+    Equal(
+        true,
+        StandAssignmentPolicy.IsCommandCurrent(
+            pending,
+            CitizenStandCommand.CommitWalkingPath,
+            operationToken: 11));
+    Equal(
+        false,
+        StandAssignmentPolicy.IsCommandCurrent(
+            pending,
+            CitizenStandCommand.CommitWalkingPath,
+            operationToken: 10));
+
+    CitizenStandDecision timeoutCleanup = StandAssignmentPolicy.Advance(
+        pending,
+        CitizenObservation(now: 20),
+        Array.Empty<StandRouteOption>(),
+        CitizenStandPolicyConfig.Default);
+    Equal(CitizenStandPhase.CleanupPending, timeoutCleanup.NextState.Phase);
+    Equal(CitizenStandCommand.ClearModPathAndPreserveVanilla, timeoutCleanup.Command);
+    Equal(CitizenStandDecisionReason.CommitTimedOut, timeoutCleanup.Reason);
+    Equal(
+        false,
+        StandAssignmentPolicy.IsCommandCurrent(
+            timeoutCleanup.NextState,
+            CitizenStandCommand.CommitWalkingPath,
+            operationToken: 11));
+    Equal(
+        true,
+        StandAssignmentPolicy.IsCommandCurrent(
+            timeoutCleanup.NextState,
+            timeoutCleanup.Command,
+            timeoutCleanup.OperationToken));
+
+    CitizenStandDecision vanillaRelease = StandAssignmentPolicy.Advance(
+        pending,
+        CitizenObservation(now: 19) with { HasAssignedRideRequest = true },
+        Array.Empty<StandRouteOption>(),
+        CitizenStandPolicyConfig.Default);
+    Equal(CitizenStandPhase.Unmanaged, vanillaRelease.NextState.Phase);
+    Equal((uint)12, vanillaRelease.OperationToken);
+    Equal(
+        false,
+        StandAssignmentPolicy.IsCommandCurrent(
+            vanillaRelease.NextState,
+            CitizenStandCommand.CommitWalkingPath,
+            operationToken: 11));
+
+    CitizenStandDecision topologyCleanup = StandAssignmentPolicy.Advance(
+        pending,
+        CitizenObservation(now: 19) with { TopologyVersion = 8 },
+        Array.Empty<StandRouteOption>(),
+        CitizenStandPolicyConfig.Default);
+    Equal(CitizenStandPhase.CleanupPending, topologyCleanup.NextState.Phase);
+    Equal(CitizenStandDecisionReason.TopologyChanged, topologyCleanup.Reason);
+    Equal(
+        false,
+        StandAssignmentPolicy.IsCommandCurrent(
+            topologyCleanup.NextState,
+            CitizenStandCommand.CommitWalkingPath,
+            operationToken: 11));
+
+    CitizenStandState handoff = CitizenState(
+        CitizenStandPhase.HandoffPending,
+        target: 4,
+        operationToken: 30,
+        deadline: 40,
+        ownsCommitted: true);
+    Equal(
+        true,
+        StandAssignmentPolicy.IsCommandCurrent(
+            handoff,
+            CitizenStandCommand.HandOffAtStand,
+            operationToken: 30));
+
+    CitizenStandDecision invalidTargetCleanup = StandAssignmentPolicy.Advance(
+        handoff,
+        CitizenObservation(now: 20) with
+        {
+            HasCurbTaxiIntent = false,
+            TargetStillValid = false,
+        },
+        Array.Empty<StandRouteOption>(),
+        CitizenStandPolicyConfig.Default);
+    Equal(CitizenStandPhase.CleanupPending, invalidTargetCleanup.NextState.Phase);
+    Equal(CitizenStandDecisionReason.TargetInvalid, invalidTargetCleanup.Reason);
+    Equal(
+        false,
+        StandAssignmentPolicy.IsCommandCurrent(
+            invalidTargetCleanup.NextState,
+            CitizenStandCommand.HandOffAtStand,
+            operationToken: 30));
+
+    CitizenStandDecision handoffTopologyCleanup = StandAssignmentPolicy.Advance(
+        handoff,
+        CitizenObservation(now: 20) with
+        {
+            HasCurbTaxiIntent = false,
+            TopologyVersion = 8,
+        },
+        Array.Empty<StandRouteOption>(),
+        CitizenStandPolicyConfig.Default);
+    Equal(CitizenStandPhase.CleanupPending, handoffTopologyCleanup.NextState.Phase);
+    Equal(CitizenStandDecisionReason.TopologyChanged, handoffTopologyCleanup.Reason);
+    Equal(
+        false,
+        StandAssignmentPolicy.IsCommandCurrent(
+            handoffTopologyCleanup.NextState,
+            CitizenStandCommand.HandOffAtStand,
+            operationToken: 30));
+
+    CitizenStandDecision handoffTimeout = StandAssignmentPolicy.Advance(
+        handoff,
+        CitizenObservation(now: 40) with { HasCurbTaxiIntent = false },
+        Array.Empty<StandRouteOption>(),
+        CitizenStandPolicyConfig.Default);
+    Equal(CitizenStandPhase.CleanupPending, handoffTimeout.NextState.Phase);
+    Equal(CitizenStandDecisionReason.HandoffTimedOut, handoffTimeout.Reason);
+    Equal(
+        false,
+        StandAssignmentPolicy.IsCommandCurrent(
+            handoffTimeout.NextState,
+            CitizenStandCommand.HandOffAtStand,
+            operationToken: 30));
+
+    CitizenStandDecision rejectedHandoff = StandAssignmentPolicy.Advance(
+        handoff,
+        CitizenObservation(now: 20) with
+        {
+            HasCurbTaxiIntent = false,
+            LastApplyOperationToken = 30,
+            LastApplyStatus = AssignmentApplyStatus.Rejected,
+        },
+        Array.Empty<StandRouteOption>(),
+        CitizenStandPolicyConfig.Default);
+    Equal(CitizenStandPhase.Probing, rejectedHandoff.NextState.Phase);
+    Equal(CitizenStandCommand.ClearModPathAndProbe, rejectedHandoff.Command);
+    Equal(CitizenStandDecisionReason.AlternateProbeStarted, rejectedHandoff.Reason);
+
+    CitizenStandDecision staleWorldHandoff = StandAssignmentPolicy.Advance(
+        handoff,
+        CitizenObservation(now: 20) with
+        {
+            WorldEpoch = 2,
+            HasCurbTaxiIntent = false,
+            LastApplyOperationToken = 30,
+            LastApplyStatus = AssignmentApplyStatus.Applied,
+        },
+        Array.Empty<StandRouteOption>(),
+        CitizenStandPolicyConfig.Default);
+    Equal(CitizenStandPhase.CleanupPending, staleWorldHandoff.NextState.Phase);
+    Equal(CitizenStandDecisionReason.WorldChanged, staleWorldHandoff.Reason);
+    Equal(
+        false,
+        StandAssignmentPolicy.IsCommandCurrent(
+            staleWorldHandoff.NextState,
+            CitizenStandCommand.HandOffAtStand,
+            operationToken: 30));
+}
+
+static void VerifyCitizenRetryLimit()
+{
+    CitizenStandState state = CitizenState(
+        CitizenStandPhase.Probing,
+        attempts: 1,
+        deadline: 100);
+    CitizenStandPolicyConfig config = CitizenStandPolicyConfig.Default with
+    {
+        MaximumAttempts = 2,
+        FailOpenCooldownTicks = 50,
+    };
+    CitizenStandObservation observation = CitizenObservation(now: 20) with
+    {
+        RouteProbeComplete = true,
+        RouteProbeOperationToken = state.OperationToken,
+    };
+    CitizenStandDecision cooldown = StandAssignmentPolicy.Advance(
+        state,
+        observation,
+        Array.Empty<StandRouteOption>(),
+        config);
+    Equal(CitizenStandPhase.FailOpenCooldown, cooldown.NextState.Phase);
+    Equal(CitizenStandCommand.PreserveVanilla, cooldown.Command);
+    Equal((long)70, cooldown.NextState.CooldownUntilTick);
+
+    CitizenStandDecision stillCooling = StandAssignmentPolicy.Advance(
+        cooldown.NextState,
+        observation with { NowTick = 69 },
+        Array.Empty<StandRouteOption>(),
+        config);
+    Equal(CitizenStandDecisionReason.CooldownActive, stillCooling.Reason);
+}
+
+static void VerifyCitizenPathFailureRecovery()
+{
+    CitizenStandState state = CitizenState(
+        CitizenStandPhase.Walking,
+        target: 4,
+        deadline: 100,
+        ownsCommitted: true);
+    CitizenStandObservation observation = CitizenObservation(now: 20) with
+    {
+        TargetStillValid = true,
+        PathFailed = true,
+        HasCurbTaxiIntent = false,
+    };
+    CitizenStandDecision recovery = StandAssignmentPolicy.Advance(
+        state,
+        observation,
+        Array.Empty<StandRouteOption>(),
+        CitizenStandPolicyConfig.Default);
+    Equal(CitizenStandCommand.ClearModPathAndProbe, recovery.Command);
+    Equal(CitizenStandPhase.Probing, recovery.NextState.Phase);
+    Equal((ulong)4, recovery.NextState.LastFailedStandId);
+    Equal(true, recovery.NextState.OwnsCommittedTrip);
+
+    CitizenStandDecision alternate = StandAssignmentPolicy.Advance(
+        recovery.NextState,
+        observation with
+        {
+            NowTick = 21,
+            PathFailed = false,
+            RouteProbeComplete = true,
+            RouteProbeOperationToken = recovery.OperationToken,
+        },
+        new[]
+        {
+            StandRoute(
+                5,
+                RouteProbeStatus.Reachable,
+                recovery.OperationToken,
+                topology: 7,
+                cost: 3),
+        },
+        CitizenStandPolicyConfig.Default);
+    Equal(CitizenStandPhase.CommitPending, alternate.NextState.Phase);
+    Equal((ulong)5, alternate.TargetStandId);
+}
+
+static void VerifyCitizenFinalFailureCleanup()
+{
+    CitizenStandState state = CitizenState(
+        CitizenStandPhase.Walking,
+        target: 4,
+        attempts: 2,
+        deadline: 100,
+        ownsCommitted: true);
+    CitizenStandPolicyConfig config = CitizenStandPolicyConfig.Default with
+    {
+        MaximumAttempts = 3,
+    };
+    CitizenStandDecision decision = StandAssignmentPolicy.Advance(
+        state,
+        CitizenObservation(now: 20) with
+        {
+            HasCurbTaxiIntent = false,
+            PathFailed = true,
+            TargetStillValid = true,
+        },
+        Array.Empty<StandRouteOption>(),
+        config);
+    Equal(CitizenStandPhase.CleanupPending, decision.NextState.Phase);
+    Equal(CitizenStandCommand.ClearModPathAndPreserveVanilla, decision.Command);
+    Equal(true, decision.NextState.OwnsCommittedTrip);
+
+    CitizenStandDecision acknowledged = StandAssignmentPolicy.Advance(
+        decision.NextState,
+        CitizenObservation(now: 21) with
+        {
+            HasCurbTaxiIntent = false,
+            LastApplyOperationToken = decision.OperationToken,
+            LastApplyStatus = AssignmentApplyStatus.Applied,
+        },
+        Array.Empty<StandRouteOption>(),
+        config);
+    Equal(CitizenStandPhase.FailOpenCooldown, acknowledged.NextState.Phase);
+    Equal(false, acknowledged.NextState.OwnsCommittedTrip);
+}
+
+static void VerifyCitizenOwnedRetryCleanup()
+{
+    CitizenStandPolicyConfig config = CitizenStandPolicyConfig.Default with
+    {
+        MaximumAttempts = 3,
+    };
+    CitizenStandState ownedProbe = CitizenState(
+        CitizenStandPhase.Probing,
+        operationToken: 5,
+        attempts: 2,
+        deadline: 100,
+        ownsCommitted: true);
+    CitizenStandDecision probeFailure = StandAssignmentPolicy.Advance(
+        ownedProbe,
+        CitizenObservation(now: 20) with
+        {
+            HasCurbTaxiIntent = false,
+            RouteProbeComplete = true,
+            RouteProbeOperationToken = 5,
+        },
+        Array.Empty<StandRouteOption>(),
+        config);
+    Equal(CitizenStandCommand.ClearModPathAndPreserveVanilla, probeFailure.Command);
+
+    CitizenStandState ownedCommit = CitizenState(
+        CitizenStandPhase.CommitPending,
+        target: 9,
+        operationToken: 6,
+        attempts: 2,
+        deadline: 100,
+        ownsCommitted: true);
+    CitizenStandDecision commitFailure = StandAssignmentPolicy.Advance(
+        ownedCommit,
+        CitizenObservation(now: 20) with
+        {
+            HasCurbTaxiIntent = false,
+            LastApplyOperationToken = 6,
+            LastApplyStatus = AssignmentApplyStatus.Rejected,
+        },
+        Array.Empty<StandRouteOption>(),
+        config);
+    Equal(CitizenStandCommand.ClearModPathAndPreserveVanilla, commitFailure.Command);
+}
+
+static void VerifyCitizenCleanupAcknowledgement()
+{
+    CitizenStandState cleanup = CitizenState(
+        CitizenStandPhase.CleanupPending,
+        operationToken: 20,
+        attempts: 3,
+        deadline: 50,
+        cooldownUntil: 100,
+        ownsCommitted: true);
+    CitizenStandDecision rejected = StandAssignmentPolicy.Advance(
+        cleanup,
+        CitizenObservation(now: 20) with
+        {
+            HasCurbTaxiIntent = false,
+            LastApplyOperationToken = 20,
+            LastApplyStatus = AssignmentApplyStatus.Rejected,
+        },
+        Array.Empty<StandRouteOption>(),
+        CitizenStandPolicyConfig.Default);
+    Equal(CitizenStandPhase.CleanupPending, rejected.NextState.Phase);
+    Equal(CitizenStandCommand.ClearModPathAndPreserveVanilla, rejected.Command);
+    Equal((uint)21, rejected.OperationToken);
+    Equal(true, rejected.NextState.OwnsCommittedTrip);
+
+    CitizenStandDecision lateOldAck = StandAssignmentPolicy.Advance(
+        rejected.NextState,
+        CitizenObservation(now: 21) with
+        {
+            HasCurbTaxiIntent = false,
+            LastApplyOperationToken = 20,
+            LastApplyStatus = AssignmentApplyStatus.Applied,
+        },
+        Array.Empty<StandRouteOption>(),
+        CitizenStandPolicyConfig.Default);
+    Equal(CitizenStandPhase.CleanupPending, lateOldAck.NextState.Phase);
+    Equal(CitizenStandDecisionReason.AwaitingCleanup, lateOldAck.Reason);
+
+    CitizenStandDecision delayedAck = StandAssignmentPolicy.Advance(
+        rejected.NextState,
+        CitizenObservation(now: 101) with
+        {
+            HasCurbTaxiIntent = false,
+            LastApplyOperationToken = rejected.OperationToken,
+            LastApplyStatus = AssignmentApplyStatus.Applied,
+        },
+        Array.Empty<StandRouteOption>(),
+        CitizenStandPolicyConfig.Default);
+    Equal(CitizenStandPhase.FailOpenCooldown, delayedAck.NextState.Phase);
+    Equal((long)4_197, delayedAck.NextState.CooldownUntilTick);
+
+    CitizenStandDecision cooling = StandAssignmentPolicy.Advance(
+        delayedAck.NextState,
+        CitizenObservation(now: 102),
+        Array.Empty<StandRouteOption>(),
+        CitizenStandPolicyConfig.Default);
+    Equal(CitizenStandDecisionReason.CooldownActive, cooling.Reason);
+}
+
+static void VerifyCitizenDisableCleanup()
+{
+    CitizenStandState walking = CitizenState(
+        CitizenStandPhase.Walking,
+        target: 4,
+        operationToken: 8,
+        deadline: 100,
+        ownsCommitted: true);
+    CitizenStandDecision cleanup = StandAssignmentPolicy.Advance(
+        walking,
+        CitizenObservation(now: 20) with
+        {
+            FeatureEnabled = false,
+            HasCurbTaxiIntent = false,
+        },
+        Array.Empty<StandRouteOption>(),
+        CitizenStandPolicyConfig.Default);
+    Equal(CitizenStandPhase.CleanupPending, cleanup.NextState.Phase);
+    Equal(CitizenStandCommand.ClearModPathAndPreserveVanilla, cleanup.Command);
+    Equal(CitizenStandDecisionReason.FeatureDisabled, cleanup.Reason);
+
+    CitizenStandState handoff = CitizenState(
+        CitizenStandPhase.HandoffPending,
+        target: 4,
+        operationToken: 9,
+        deadline: 10,
+        ownsCommitted: true);
+    CitizenStandDecision handoffCleanup = StandAssignmentPolicy.Advance(
+        handoff,
+        CitizenObservation(now: 20) with
+        {
+            FeatureEnabled = false,
+            HasCurbTaxiIntent = false,
+        },
+        Array.Empty<StandRouteOption>(),
+        CitizenStandPolicyConfig.Default);
+    Equal(CitizenStandPhase.CleanupPending, handoffCleanup.NextState.Phase);
+    Equal(CitizenStandCommand.ClearModPathAndPreserveVanilla, handoffCleanup.Command);
+    Equal(CitizenStandDecisionReason.FeatureDisabled, handoffCleanup.Reason);
+}
+
+static void VerifyCitizenWorldAndTickSafety()
+{
+    CitizenStandState walking = CitizenState(
+        CitizenStandPhase.Walking,
+        target: 4,
+        deadline: 100,
+        ownsCommitted: true);
+    CitizenStandDecision worldChange = StandAssignmentPolicy.Advance(
+        walking,
+        CitizenObservation(now: 20) with
+        {
+            WorldEpoch = 2,
+            InProtectedCatchment = false,
+            HasCurbTaxiIntent = false,
+        },
+        Array.Empty<StandRouteOption>(),
+        CitizenStandPolicyConfig.Default);
+    Equal(CitizenStandPhase.CleanupPending, worldChange.NextState.Phase);
+    Equal(CitizenStandCommand.ClearModPathAndPreserveVanilla, worldChange.Command);
+    Equal(CitizenStandDecisionReason.WorldChanged, worldChange.Reason);
+
+    CitizenStandDecision secondWorldChange = StandAssignmentPolicy.Advance(
+        worldChange.NextState,
+        CitizenObservation(now: 21) with
+        {
+            WorldEpoch = 3,
+            InProtectedCatchment = false,
+            HasCurbTaxiIntent = false,
+        },
+        Array.Empty<StandRouteOption>(),
+        CitizenStandPolicyConfig.Default);
+    Equal(CitizenStandPhase.CleanupPending, secondWorldChange.NextState.Phase);
+    Equal(CitizenStandCommand.ClearModPathAndPreserveVanilla, secondWorldChange.Command);
+    Equal(CitizenStandDecisionReason.WorldChanged, secondWorldChange.Reason);
+    Equal(true, secondWorldChange.OperationToken != worldChange.OperationToken);
+
+    CitizenStandState tokenAtMaximum = CitizenState(
+        CitizenStandPhase.Unmanaged,
+        operationToken: uint.MaxValue);
+    CitizenStandDecision saturated = StandAssignmentPolicy.Advance(
+        tokenAtMaximum,
+        CitizenObservation(now: long.MaxValue),
+        Array.Empty<StandRouteOption>(),
+        CitizenStandPolicyConfig.Default);
+    Equal((uint)1, saturated.OperationToken);
+    Equal(long.MaxValue, saturated.NextState.DeadlineTick);
+}
+
+static void VerifySupplyLimitBoundaries()
+{
+    Equal(false, TaxiStandSupplyPolicy.IsSupportedLimit(int.MinValue));
+    Equal(false, TaxiStandSupplyPolicy.IsSupportedLimit(0));
+    Equal(true, TaxiStandSupplyPolicy.IsSupportedLimit(1));
+    Equal(true, TaxiStandSupplyPolicy.IsSupportedLimit(20));
+    Equal(false, TaxiStandSupplyPolicy.IsSupportedLimit(21));
+    Equal(false, TaxiStandSupplyPolicy.IsSupportedLimit(int.MaxValue));
+}
+
+static void VerifySupplyLimitBoundary()
+{
+    TaxiStandSupplyDecision decision = TaxiStandSupplyPolicy.Evaluate(
+        SupplyObservation(limit: 4, routeVehicles: 3, dispatchedRequests: 1));
+    Equal(true, decision.ClearRequireVehicles);
+    Equal(true, decision.HasValidObservation);
+    Equal(4, decision.ObservedManagedTaxis);
+    Equal(TaxiStandSupplyDecisionReason.AtOrAboveLimit, decision.Reason);
+}
+
+static void VerifySupplyBelowLimit()
+{
+    TaxiStandSupplyDecision decision = TaxiStandSupplyPolicy.Evaluate(
+        SupplyObservation(limit: 4, routeVehicles: 2, dispatchedRequests: 1));
+    Equal(false, decision.ClearRequireVehicles);
+    Equal(3, decision.ObservedManagedTaxis);
+    Equal(TaxiStandSupplyDecisionReason.BelowLimit, decision.Reason);
+}
+
+static void VerifySupplyOwnershipGuards()
+{
+    TaxiStandSupplyDecision disabled = TaxiStandSupplyPolicy.Evaluate(
+        SupplyObservation(limit: 4, routeVehicles: 10, dispatchedRequests: 10) with
+        {
+            FeatureEnabled = false,
+        });
+    Equal(false, disabled.ClearRequireVehicles);
+    Equal(true, disabled.HasValidObservation);
+    Equal(20, disabled.ObservedManagedTaxis);
+    Equal(TaxiStandSupplyDecisionReason.FeatureDisabled, disabled.Reason);
+
+    TaxiStandSupplyDecision noDemand = TaxiStandSupplyPolicy.Evaluate(
+        SupplyObservation(limit: 4, routeVehicles: 10, dispatchedRequests: 10) with
+        {
+            RequiresVehicles = false,
+        });
+    Equal(false, noDemand.ClearRequireVehicles);
+    Equal(20, noDemand.ObservedManagedTaxis);
+    Equal(TaxiStandSupplyDecisionReason.DemandNotRequested, noDemand.Reason);
+}
+
+static void VerifySupplyInvalidEvidence()
+{
+    TaxiStandSupplyDecision invalidLimit = TaxiStandSupplyPolicy.Evaluate(
+        SupplyObservation(limit: int.MaxValue, routeVehicles: 10, dispatchedRequests: 10));
+    Equal(false, invalidLimit.ClearRequireVehicles);
+    Equal(true, invalidLimit.HasValidObservation);
+    Equal(20, invalidLimit.ObservedManagedTaxis);
+    Equal(TaxiStandSupplyDecisionReason.InvalidLimit, invalidLimit.Reason);
+
+    TaxiStandSupplyDecision negativeCount = TaxiStandSupplyPolicy.Evaluate(
+        SupplyObservation(limit: 4, routeVehicles: -1, dispatchedRequests: 10));
+    Equal(false, negativeCount.ClearRequireVehicles);
+    Equal(false, negativeCount.HasValidObservation);
+    Equal(TaxiStandSupplyDecisionReason.InvalidObservation, negativeCount.Reason);
+}
+
+static void VerifySupplySaturation()
+{
+    TaxiStandSupplyDecision decision = TaxiStandSupplyPolicy.Evaluate(
+        SupplyObservation(
+            limit: 20,
+            routeVehicles: int.MaxValue,
+            dispatchedRequests: int.MaxValue));
+    Equal(true, decision.ClearRequireVehicles);
+    Equal(int.MaxValue, decision.ObservedManagedTaxis);
+}
+
+static StandRouteOption StandRoute(
+    ulong id,
+    RouteProbeStatus status,
+    uint token,
+    long topology,
+    long cost,
+    int waiting = 0,
+    bool active = true,
+    bool allowsEnter = true)
+{
+    return new StandRouteOption(
+        id,
+        status,
+        token,
+        topology,
+        cost,
+        waiting,
+        active,
+        allowsEnter);
+}
+
+static CitizenStandState CitizenState(
+    CitizenStandPhase phase,
+    ulong target = 0,
+    ulong lastFailed = 0,
+    uint world = 1,
+    long topology = 7,
+    uint operationToken = 1,
+    byte attempts = 0,
+    long deadline = 0,
+    long cooldownUntil = 0,
+    bool ownsCommitted = false)
+{
+    return new CitizenStandState(
+        phase,
+        target,
+        lastFailed,
+        world,
+        topology,
+        operationToken,
+        attempts,
+        deadline,
+        cooldownUntil,
+        ownsCommitted);
+}
+
+static CitizenStandObservation CitizenObservation(long now)
+{
+    return new CitizenStandObservation(
+        now,
+        WorldEpoch: 1,
+        TopologyVersion: 7,
+        FeatureEnabled: true,
+        InProtectedCatchment: true,
+        HasCurbTaxiIntent: true,
+        HasAssignedRideRequest: false,
+        IsInVehicle: false,
+        TargetReached: false,
+        TargetStillValid: true,
+        PathFailed: false,
+        ProgressObserved: false,
+        RouteProbeComplete: false,
+        RouteProbeOperationToken: 0,
+        LastApplyOperationToken: 0,
+        LastApplyStatus: AssignmentApplyStatus.None);
+}
+
+static TaxiStandSupplyObservation SupplyObservation(
+    int limit,
+    int routeVehicles,
+    int dispatchedRequests)
+{
+    return new TaxiStandSupplyObservation(
+        FeatureEnabled: true,
+        MaximumManagedTaxis: limit,
+        RouteVehicleCount: routeVehicles,
+        DispatchedRequestCount: dispatchedRequests,
+        RequiresVehicles: true);
 }

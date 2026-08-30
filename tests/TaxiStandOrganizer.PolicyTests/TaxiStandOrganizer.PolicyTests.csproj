@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <Compile Include="..\..\src\TaxiStandOrganizer\Policy\TaxiStandPolicy.cs" Link="TaxiStandPolicy.cs" />
+    <Compile Include="..\..\src\TaxiStandOrganizer\Policy\StandAssignmentPolicy.cs" Link="StandAssignmentPolicy.cs" />
+    <Compile Include="..\..\src\TaxiStandOrganizer\Policy\TaxiStandSupplyPolicy.cs" Link="TaxiStandSupplyPolicy.cs" />
   </ItemGroup>
 </Project>
-

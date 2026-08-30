@@ -28,6 +28,7 @@ REQUIRED_FILES = {
     "SECURITY.md",
     "SUPPORT.md",
     "docs/ARTWORK.md",
+    "docs/API_EVIDENCE.md",
     "docs/BUILDING.md",
     "docs/COMPATIBILITY.md",
     "docs/DESIGN.md",

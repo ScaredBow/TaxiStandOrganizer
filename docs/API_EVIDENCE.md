@@ -1,0 +1,70 @@
+# Cities: Skylines II 1.6 API evidence
+
+Last reviewed: 2026-08-30
+
+This record separates observed 1.6-era game contracts from implementation inferences. Cities: Skylines II simulation internals are not a stable public API. Every game-facing conclusion below remains subordinate to a clean build against the installed 1.6.0f1 `Game.dll` and the copied-save acceptance matrix.
+
+## Evidence levels
+
+| Level | Meaning |
+|---|---|
+| Official | Paradox documentation describing the supported code-mod workflow or player-visible taxi behavior |
+| Current-source observation | Public mod source that explicitly targets game version `1.6.*` |
+| Generated reference | Public declarations/decompilation indexed from game assemblies; useful for names and lifecycle research, but not an official compatibility promise |
+| Inference | A deliberately constrained design derived from the evidence; it still requires compilation and in-game verification |
+
+Paradox confirms that code mods use ECS systems and the official Modding Toolchain, but it does not publish the taxi/pathfinding signatures used here. See the [official code-modding diary](https://www.paradoxinteractive.com/games/cities-skylines-ii/modding/dev-diary-3-code-modding).
+
+## Citizen curb-call lifecycle
+
+Current `1.6.*` public source provides the following evidence:
+
+- A citizen at a curb has `HumanCurrentLane`, `PathOwner`, and an empty `RideNeeder` before a service request is assigned. Once `RideNeeder.m_RideRequest` is non-null, dispatch state can already refer to the trip. [Realistic Pathfinding resident lifecycle](https://github.com/ruzbeh0/RealisticPathFinding/blob/3b7cdb23d18db4bf5c7e29381d562122ad211d5f/RealisticPathFinding/Systems/RPFResidentAISystem.cs#L3530-L3616)
+- Taxi-stand boarding is a separate `TransportStopReached` flow that reads path elements and asks `RouteUtils` for a boarding vehicle. Walking to the stand entity alone is not proof that this flow will exist. [Realistic Pathfinding stand boarding](https://github.com/ruzbeh0/RealisticPathFinding/blob/3b7cdb23d18db4bf5c7e29381d562122ad211d5f/RealisticPathFinding/Systems/RPFResidentAISystem.cs#L3658-L3738)
+- A current taxi-traffic mod preserves dispatched requests and reports repeatable native crashes when its enforcement ran before `ResidentAISystem`; its current registration runs after resident AI. [Taxi Traffic ordering](https://github.com/River-Mochi/cs2-TaxiTraffic/blob/ca92403f7ffc3ac5a7d87c593d24b7a8e5a3659e/Mod.cs#L112-L117), [guarded enforcement](https://github.com/River-Mochi/cs2-TaxiTraffic/blob/ca92403f7ffc3ac5a7d87c593d24b7a8e5a3659e/Systems/TaxiTrafficSystem.Enforcement.cs#L39-L139)
+- A non-invasive reachability probe can own a separate `PathInformation`/`PathElement` entity while referring to another origin entity. [Traffic Tool Essentials probe creation](https://github.com/ZessonsDE/TrafficToolEssentials/blob/262939dc9c6807143b90ab93cb2686ec06a24e09/TrafficToolEssentials/Systems/DepotZone/DepotZoneDispatchSystem.cs#L1912-L1929), [queue submission](https://github.com/ZessonsDE/TrafficToolEssentials/blob/262939dc9c6807143b90ab93cb2686ec06a24e09/TrafficToolEssentials/Systems/DepotZone/DepotZoneDispatchSystem.cs#L2127-L2181)
+
+Resulting decision: intercept only a suppression-owned curb marker whose request is still null; preserve any assigned/in-vehicle trip. The existing game-facing interceptor follows that boundary. The new `StandAssignmentPolicy` requires complete probe snapshots, token-correlated commands, and explicit acknowledgement/recovery handling. Any future executor must atomically recheck the current phase and token before mutating citizen/path state. The policy remains inactive until exact stand-boarding handoff and recovery can be proven.
+
+## Taxi stand demand and dispatch
+
+The generated reference lists `TaxiStand.m_TaxiRequest`, `TaxiStand.m_Flags`, and `TaxiStand.m_StartingFee`, with `TaxiStandFlags.RequireVehicles` as the stand-demand flag. [TaxiStand declaration](https://ps1ke.github.io/Cities-Skylines-2-Modding-Guide/Game/Routes/TaxiStand/), [TaxiStandFlags declaration](https://ps1ke.github.io/Cities-Skylines-2-Modding-Guide/Game/Routes/TaxiStandFlags/)
+
+The same reference shows that `TaxiStandSystem` owns `RouteVehicle` and `DispatchedRequest` buffers and updates at a 256-frame interval. [TaxiStandSystem declaration](https://ps1ke.github.io/Cities-Skylines-2-Modding-Guide/Game/Simulation/TaxiStandSystem/)
+
+The current exact-1.6 research reference reports that vanilla desired taxi supply is `3 + ceil(waiting passengers / 4)`. This is desired supply, not curb capacity. [1.6 transportation and dispatch research](https://github.com/CitiesSkylinesModding/agents-plugins/blob/8e9904cdfb929b3ff65375bbdf7bb316c9a077c3/plugins/cs2-modding/skills/cs2-modding/references/mechanics/transportation-and-vehicles/depots-and-dispatch.md#L76-L83)
+
+An older generated system-order reference places `TaxiDispatchSystem` before `TaxiStandSystem`, so this project must not add a constraint that reverses those vanilla systems. [Generated SystemOrder declaration](https://ps1ke.github.io/Cities-Skylines-2-Modding-Guide/Game/Common/SystemOrder/)
+
+Resulting experiment: after the vanilla stand update, count validated, deduplicated taxi `RouteVehicle` entries whose current route is the stand plus live stand-type `DispatchedRequest` entries whose seeker is the stand. At the configured logical limit, clear only `RequireVehicles` and record a serialized ownership marker. Cleanup removes the marker but never sets the bit to true, because an equal later false write cannot be attributed safely; vanilla remains responsible for recomputing demand. Public evidence does not prove that a later dispatch consumes this bit, so the option is off by default and must be instrumented across the exact 1.6.0f1 end-frame/request lifecycle before any effectiveness claim.
+
+## Serialization and recovery precedent
+
+Current `1.6.*` source demonstrates versioned serialized entity references, deferred first-update validation after load, and ownership-guarded cleanup before removing custom components. [Transit Timetables versioned component](https://github.com/AmicusDeus/TransitTimetables/blob/4fc4337cb5382dba8f3e273ce8447b7c5b2b0d7e/LineMeasuredTravel.cs#L29-L50), [deferred load recovery](https://github.com/AmicusDeus/TransitTimetables/blob/4fc4337cb5382dba8f3e273ce8447b7c5b2b0d7e/TimetableDispatchSystem.cs#L429-L469), [clean removal](https://github.com/AmicusDeus/TransitTimetables/blob/4fc4337cb5382dba8f3e273ce8447b7c5b2b0d7e/TimetableDispatchSystem.cs#L1927-L1960)
+
+Any future citizen-assignment adapter must persist only logical stage/entity references, validate them on the first ready update, recreate transient probes, and restore the original target only when the current value is still mod-owned.
+
+## Explicit safety decisions
+
+| Candidate behavior | Decision | Reason |
+|---|---|---|
+| Remove an empty curb `RideNeeder` on a suppression-owned lane | Implemented, pending in-game proof | Narrow pre-dispatch window; no taxi/request owns the trip yet |
+| Touch a non-null ride request or `Dispatched` trip | Prohibited | Can orphan a service request, vehicle, or passenger |
+| Use a separate pedestrian reachability probe | Policy-supported, adapter pending | Current public pattern exists; exact stand endpoint/handoff still needs proof |
+| Force a citizen's later taxi leg to a chosen stand | Not implemented | A pedestrian endpoint does not guarantee `TransportStopReached` boarding state |
+| Clear `RequireVehicles` at a logical stand-supply limit | Opt-in experimental implementation | Exact consumer, lifecycle/order, and congestion impact are not yet proven |
+| Treat `WaitingPassengers` as physical taxi capacity | Prohibited | It is passenger demand, not a berth count |
+| Rewrite a taxi `Target`, `CurrentRoute`, `PathOwner`, or state flags | Prohibited | No verified 1.6-safe public transfer protocol exists |
+| Destroy stand requests or clear route/dispatch buffers | Prohibited | Bypasses vanilla service-request ownership and cleanup |
+| Redirect overflow taxis to another stand/depot | Not implemented | No verified alternate-target or reservation contract exists |
+
+## Required verification
+
+Before any binary release, the exact tested commit must prove all of the following:
+
+1. the observed component/member names compile through the official Mod Post Processor;
+2. pending-call interception runs after resident AI and before request creation without native crashes;
+3. whether the supply experiment changes later stand-request dispatch at all, while confirming it never alters an existing taxi entity or route;
+4. disabling the gate returns demand ownership to vanilla within the documented update interval;
+5. ferry-terminal and train-terminus queues improve without passenger starvation or displaced gridlock; and
+6. save/reload, city switching, stand deletion, road edits, and large-city performance pass [TESTING.md](TESTING.md).
