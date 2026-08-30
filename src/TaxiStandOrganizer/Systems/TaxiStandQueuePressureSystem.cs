@@ -1,3 +1,4 @@
+using Colossal.Serialization.Entities;
 using Game;
 using Game.Common;
 using Game.Routes;
@@ -22,6 +23,7 @@ public partial class TaxiStandQueuePressureSystem : GameSystemBase
 {
     private EntityQuery _taxiStandQuery;
     private EntityQuery _modifiedStandQuery;
+    private bool _hasLoggedQuarantinedBaseline;
 
     public override int GetUpdateInterval(SystemUpdatePhase phase)
     {
@@ -66,6 +68,12 @@ public partial class TaxiStandQueuePressureSystem : GameSystemBase
         });
     }
 
+    protected override void OnGamePreload(Purpose purpose, GameMode mode)
+    {
+        base.OnGamePreload(purpose, mode);
+        _hasLoggedQuarantinedBaseline = false;
+    }
+
     protected override void OnUpdate()
     {
         Setting? setting = Mod.Settings;
@@ -108,6 +116,14 @@ public partial class TaxiStandQueuePressureSystem : GameSystemBase
             if (EntityManager.HasComponent<TaxiStandFeeBaseline>(entity))
             {
                 baseline = EntityManager.GetComponentData<TaxiStandFeeBaseline>(entity);
+                if (!PersistentStatePolicy.IsValidFeeBaseline(
+                        baseline.SerializedVersion,
+                        baseline.BaseFee,
+                        baseline.LastAppliedFee))
+                {
+                    WarnQuarantinedBaseline(baseline.SerializedVersion);
+                    continue;
+                }
             }
             else
             {
@@ -116,12 +132,10 @@ public partial class TaxiStandQueuePressureSystem : GameSystemBase
                     continue;
                 }
 
-                baseline = new TaxiStandFeeBaseline
-                {
-                    BaseFee = stand.m_StartingFee,
-                    LastAppliedFee = stand.m_StartingFee,
-                };
-                EntityManager.AddComponentData(entity, baseline);
+                baseline = default;
+                baseline.SerializedVersion = PersistentStatePolicy.FrozenWireVersion;
+                baseline.BaseFee = stand.m_StartingFee;
+                baseline.LastAppliedFee = stand.m_StartingFee;
             }
 
             // Respect another mod or a game update that deliberately changes
@@ -150,13 +164,21 @@ public partial class TaxiStandQueuePressureSystem : GameSystemBase
                 changed++;
             }
 
-            baseline.LastAppliedFee = desired;
-
             if (pressureRequested && desired != baseline.BaseFee)
             {
-                EntityManager.SetComponentData(entity, baseline);
+                TaxiStandFeeBaseline ownedBaseline = TaxiStandFeeBaseline.Create(
+                    baseline.BaseFee,
+                    desired);
+                if (EntityManager.HasComponent<TaxiStandFeeBaseline>(entity))
+                {
+                    EntityManager.SetComponentData(entity, ownedBaseline);
+                }
+                else
+                {
+                    EntityManager.AddComponentData(entity, ownedBaseline);
+                }
             }
-            else
+            else if (EntityManager.HasComponent<TaxiStandFeeBaseline>(entity))
             {
                 EntityManager.RemoveComponent<TaxiStandFeeBaseline>(entity);
             }
@@ -212,11 +234,21 @@ public partial class TaxiStandQueuePressureSystem : GameSystemBase
     private bool RestoreFeeAndRemoveBaseline(Entity entity)
     {
         TaxiStandFeeBaseline baseline = EntityManager.GetComponentData<TaxiStandFeeBaseline>(entity);
+        if (!PersistentStatePolicy.IsValidFeeBaseline(
+                baseline.SerializedVersion,
+                baseline.BaseFee,
+                baseline.LastAppliedFee))
+        {
+            WarnQuarantinedBaseline(baseline.SerializedVersion);
+            return false;
+        }
+
         TaxiStand stand = EntityManager.GetComponentData<TaxiStand>(entity);
         // Restore only a value we can still identify as our own write. If the
         // current fee differs from LastAppliedFee, another system changed it
         // after our last pass and its value must win during cleanup.
-        bool changed = TaxiStandPolicy.ShouldRestoreCrowdingFee(
+        bool changed = PersistentStatePolicy.ShouldRestoreStandFee(
+            baseline.SerializedVersion,
             stand.m_StartingFee,
             baseline.BaseFee,
             baseline.LastAppliedFee);
@@ -232,6 +264,19 @@ public partial class TaxiStandQueuePressureSystem : GameSystemBase
 
         EntityManager.RemoveComponent<TaxiStandFeeBaseline>(entity);
         return changed;
+    }
+
+    private void WarnQuarantinedBaseline(byte serializedVersion)
+    {
+        if (_hasLoggedQuarantinedBaseline)
+        {
+            return;
+        }
+
+        _hasLoggedQuarantinedBaseline = true;
+        Mod.Log.Warn(
+            $"Ignored an unsupported or malformed taxi-stand fee baseline (schema {serializedVersion}). "
+            + "Its state was left untouched; reload the save with the mod version that created it.");
     }
 
     private static void LogChanges(Setting setting, int changed)

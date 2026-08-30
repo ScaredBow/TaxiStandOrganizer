@@ -30,7 +30,7 @@ Realistic Path Finding has its own taxi-stand crowding option in some versions. 
 ## Safe disable and removal
 
 1. Turn off **Enable Taxi Stand Organizer** in Options.
-2. Let the simulation run for at least one 256-frame stand interval. The queue-pressure system restores original stand fees, the curb system uses its ledger to restore changed lane transitions, and the supply experiment removes its ownership markers without setting positive demand; vanilla recomputes that flag.
+2. Let the simulation run for at least one 256-frame stand interval. The queue-pressure system restores owned original stand fees, the curb system uses valid v1 ledger state to restore owned lane transitions, and the supply experiment removes valid v1 ownership markers without setting positive demand; vanilla recomputes that flag. If the log reports an unsupported or malformed schema, stop and reload the save with the matching/newer mod instead of forcing removal.
 3. Confirm stand prices and taxi calls behave normally outside/inside the former catchment.
 4. Save, quit, remove the mod from the playset, and reload the save.
 

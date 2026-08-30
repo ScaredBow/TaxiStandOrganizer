@@ -55,6 +55,8 @@ Updated overload protection at … taxi stands.
 Stand demand flags: cleared …, released … ownership markers; no taxi entities were modified.
 ```
 
+A warning beginning `Ignored an unsupported or malformed ... (schema N)` means the loaded city contains persistent marker state this build cannot safely own. Stop overwriting that save, preserve its current copy and logs, and reload it with the matching or newer Taxi Stand Organizer build that created the marker. This version deliberately leaves the marker and related vanilla state untouched; removing and re-adding the older build is not a migration.
+
 The mod intentionally does not display its errors as in-game popups, so absence of a popup is not proof that it loaded cleanly. Copy the logs after reproducing the issue because the next launch can replace them. Paradox also documents the `Player.log` location in its [crash-report guidance](https://support.paradoxplaza.com/hc/en-us/articles/14635668574226-My-game-crashed-what-do-I-do).
 
 ## Settings to verify
@@ -112,7 +114,7 @@ To remove the mod:
 
 1. Load the copied city with Taxi Stand Organizer still enabled.
 2. Open its Options page and turn off **Enable Taxi Stand Organizer**.
-3. Run the simulation unpaused at 1× for at least one 256-frame stand interval. Confirm the stand fee returns to normal and ordinary taxi demand resumes. Lane and fee baselines restore while the world is alive; the supply experiment removes its ownership marker without setting demand to true and lets vanilla recompute it.
+3. Run the simulation unpaused at 1× for at least one 256-frame stand interval. Confirm the stand fee returns to normal and ordinary taxi demand resumes. Valid v1 lane and fee baselines restore while the world is alive; the supply experiment removes its valid v1 ownership marker without setting demand to true and lets vanilla recompute it. If an unsupported/malformed-marker warning appears, stop and use the matching or newer mod version instead of forcing removal.
 4. Save under a new name, quit to desktop, remove the mod from the playset, and restart the game.
 5. Load the newly saved copy and verify taxi behavior before touching the original city.
 

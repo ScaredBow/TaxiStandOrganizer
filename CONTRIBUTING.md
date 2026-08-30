@@ -49,11 +49,17 @@ separate design first:
    changes.
 3. Add or update game-independent policy tests where the behavior can be
    expressed without the game assemblies.
-4. Build with the official Cities: Skylines II Modding Toolchain on Windows
+4. Run the portable release-evidence checks when changing build, release,
+   evidence, privacy, or matrix behavior.
+5. Build with the official Cities: Skylines II Modding Toolchain on Windows
    for the game build named in the pull request.
-5. Run the relevant in-game scenarios in [docs/TESTING.md](docs/TESTING.md) on
+6. Follow [docs/RELEASE_EVIDENCE.md](docs/RELEASE_EVIDENCE.md) when producing a
+   candidate. Artifact paths must be explicit and absent both before capture
+   and after its fixed clean command; nonstandard Git index flags are blocked.
+   Keep sanitized runtime evidence private.
+7. Run the relevant in-game scenarios in [docs/TESTING.md](docs/TESTING.md) on
    disposable save copies.
-6. Open a pull request that explains the change, the safety impact, the tests
+8. Open a pull request that explains the change, the safety impact, the tests
    performed, and any remaining uncertainty.
 
 A useful pull request includes:
@@ -63,6 +69,8 @@ A useful pull request includes:
 - before/after behavior and reproduction steps;
 - settings and other enabled simulation/pathfinding mods;
 - policy-test and toolchain-build results;
+- release-evidence harness results and, for a candidate, the manifest identity
+  and gate outcome without uploading private logs;
 - the in-game matrix rows exercised, at each tested simulation speed;
 - save/reload, disable, and restoration results for persistent-state changes;
   and
@@ -106,7 +114,8 @@ Every game-facing change must preserve these invariants:
    appropriate, and component access respects ECS job dependencies.
 7. Unknown, malformed, or version-mismatched data fails safely. It must not
    delete citizens or vehicles, orphan requests, or leave a restoration value
-   silently unrecoverable.
+   silently unrecoverable. The existing lane, fee, and demand v1 wire layouts
+   are frozen permanently; future fields require a new component type.
 8. An unconditional `ResidentFlags.IgnoreTaxi` is not a normal replan tool: it
    can also remove taxi-stand routing. Any emergency fallback needs a bounded,
    tested state transition.
@@ -136,6 +145,16 @@ Run the game-independent policy suite from the repository root:
 ```text
 dotnet run --project tests/TaxiStandOrganizer.PolicyTests/TaxiStandOrganizer.PolicyTests.csproj
 ```
+
+Run the portable release-evidence suite separately:
+
+```text
+dotnet run --project tests/TaxiStandOrganizer.ReleaseEvidence.Tests/TaxiStandOrganizer.ReleaseEvidence.Tests.csproj -c Release
+```
+
+This suite verifies the harness with isolated repositories and fake build
+processes. It neither builds the game project nor marks an in-game matrix row
+as passed.
 
 Policy tests are necessary but do not validate ECS field layouts, system
 ordering, path-graph updates, serialization, or save restoration. A change to
@@ -182,7 +201,13 @@ all of the following have happened:
    cases;
 3. no unresolved issue can orphan a request, strand a citizen, corrupt a save,
    or leave modified lane/fee state unrestored; and
-4. a maintainer explicitly approves the release.
+4. one private evidence bundle for the exact candidate passes `verify` and the
+   complete structured matrix reports `eligible_for_maintainer_review`; and
+5. a maintainer explicitly reviews that evidence and approves the release.
+
+The evidence message is a review-entry condition, not approval. SHA-256 values
+show that recorded inputs stayed consistent; they do not authenticate the
+official toolchain or establish gameplay safety.
 
 Until that gate passes, all builds are private experimental test builds and
 must be used only on disposable copies of saves.

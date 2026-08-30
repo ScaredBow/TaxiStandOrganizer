@@ -1,3 +1,4 @@
+using Colossal.Serialization.Entities;
 using Game;
 using Game.Common;
 using Game.Routes;
@@ -23,6 +24,7 @@ public partial class TaxiStandSupplyCapSystem : GameSystemBase
 {
     private EntityQuery _standQuery;
     private EntityQuery _modifiedStandQuery;
+    private bool _hasLoggedQuarantinedBaseline;
 
     public override int GetUpdateInterval(SystemUpdatePhase phase)
     {
@@ -64,6 +66,12 @@ public partial class TaxiStandSupplyCapSystem : GameSystemBase
                 ComponentType.ReadOnly<Temp>(),
             },
         });
+    }
+
+    protected override void OnGamePreload(Purpose purpose, GameMode mode)
+    {
+        base.OnGamePreload(purpose, mode);
+        _hasLoggedQuarantinedBaseline = false;
     }
 
     protected override void OnUpdate()
@@ -111,13 +119,15 @@ public partial class TaxiStandSupplyCapSystem : GameSystemBase
                 ? EntityManager.GetComponentData<TaxiStandDemandBaseline>(entity)
                 : default;
 
-            // A differing bit is a newer vanilla/third-party write. Record it
-            // before this frame's decision; cleanup always leaves the current
-            // value untouched and only releases the ownership marker.
             if (hasBaseline
-                && currentlyRequiresVehicles != baseline.LastAppliedRequiresVehicles)
+                && !PersistentStatePolicy.IsValidDemandMarker(
+                    baseline.SerializedVersion,
+                    baseline.LastAppliedRequiresVehicles))
             {
-                baseline.LastAppliedRequiresVehicles = currentlyRequiresVehicles;
+                // Preserve unknown/newer state verbatim. It cannot authorize
+                // demand gating or cleanup in this version.
+                WarnQuarantinedBaseline(baseline.SerializedVersion);
+                continue;
             }
 
             bool modStillOwnsClear = hasBaseline
@@ -136,10 +146,7 @@ public partial class TaxiStandSupplyCapSystem : GameSystemBase
             {
                 if (!hasBaseline)
                 {
-                    baseline = new TaxiStandDemandBaseline
-                    {
-                        LastAppliedRequiresVehicles = currentlyRequiresVehicles,
-                    };
+                    baseline = TaxiStandDemandBaseline.Create();
                     EntityManager.AddComponentData(entity, baseline);
                     hasBaseline = true;
                 }
@@ -151,13 +158,14 @@ public partial class TaxiStandSupplyCapSystem : GameSystemBase
                     gatedCount++;
                 }
 
-                baseline.LastAppliedRequiresVehicles = false;
-                EntityManager.SetComponentData(entity, baseline);
+                EntityManager.SetComponentData(entity, TaxiStandDemandBaseline.Create());
             }
             else if (hasBaseline)
             {
-                ReleaseDemandOwnership(entity);
-                releasedCount++;
+                if (TryReleaseDemandOwnership(entity))
+                {
+                    releasedCount++;
+                }
             }
         }
 
@@ -173,12 +181,16 @@ public partial class TaxiStandSupplyCapSystem : GameSystemBase
     private int ReleaseAllDemandOwnershipInternal()
     {
         using NativeArray<Entity> stands = _modifiedStandQuery.ToEntityArray(Allocator.Temp);
+        int released = 0;
         for (int i = 0; i < stands.Length; i++)
         {
-            ReleaseDemandOwnership(stands[i]);
+            if (TryReleaseDemandOwnership(stands[i]))
+            {
+                released++;
+            }
         }
 
-        return stands.Length;
+        return released;
     }
 
     private int ReleaseOrphanedDemandOwnership()
@@ -200,20 +212,46 @@ public partial class TaxiStandSupplyCapSystem : GameSystemBase
                     out DynamicBuffer<DispatchedRequest> _);
             if (!stillEligible)
             {
-                ReleaseDemandOwnership(entity);
-                released++;
+                if (TryReleaseDemandOwnership(entity))
+                {
+                    released++;
+                }
             }
         }
 
         return released;
     }
 
-    private void ReleaseDemandOwnership(Entity entity)
+    private bool TryReleaseDemandOwnership(Entity entity)
     {
+        TaxiStandDemandBaseline baseline =
+            EntityManager.GetComponentData<TaxiStandDemandBaseline>(entity);
+        if (!PersistentStatePolicy.IsValidDemandMarker(
+                baseline.SerializedVersion,
+                baseline.LastAppliedRequiresVehicles))
+        {
+            WarnQuarantinedBaseline(baseline.SerializedVersion);
+            return false;
+        }
+
         // Equality cannot distinguish our false write from a later vanilla or
         // third-party false write. Never synthesize true during cleanup; the
         // owning vanilla stand system will recompute demand on its next pass.
         EntityManager.RemoveComponent<TaxiStandDemandBaseline>(entity);
+        return true;
+    }
+
+    private void WarnQuarantinedBaseline(byte serializedVersion)
+    {
+        if (_hasLoggedQuarantinedBaseline)
+        {
+            return;
+        }
+
+        _hasLoggedQuarantinedBaseline = true;
+        Mod.Log.Warn(
+            $"Ignored an unsupported or malformed taxi-stand demand marker (schema {serializedVersion}). "
+            + "Its state was left untouched; reload the save with the mod version that created it.");
     }
 
     private int CountLiveRouteVehicles(

@@ -23,7 +23,7 @@ This prevents that nearby curb route from being selected in the first place. It 
 
 There is a short timing window in which `ResidentAISystem` has reached a curb taxi path and added an empty `RideNeeder`, but `RideNeederSystem` has not created the service request yet. The cancellation system runs between them.
 
-It acts only when `RideNeeder.m_RideRequest == Entity.Null`, the citizen's current lane still has both the `Taxi` and `ParkingSpace` flags, **and that exact lane is present in the live curb-suppression set or carries its serialized baseline marker**. Reusing the graph system's state avoids a second, slightly different radius test, prevents repeated replanning at the boundary of a long road segment, and closes the first-frame membership gap after loading a save. The system clears those lane flags, clears a failed path state, marks the path obsolete, and removes the empty marker. Vanilla resident AI then recalculates the trip against the stand-aware graph.
+It acts only when `RideNeeder.m_RideRequest == Entity.Null`, the citizen's current lane still has both the `Taxi` and `ParkingSpace` flags, **and that exact lane is present in the live curb-suppression set or carries a valid v1 serialized baseline whose current availability is still the mod-owned zero**. Reusing the graph system's state avoids a second, slightly different radius test, prevents repeated replanning at the boundary of a long road segment, and closes the first-frame membership gap after loading a save. An unknown or malformed marker never authorizes cancellation. The system clears those lane flags, clears a failed path state, marks the path obsolete, and removes the empty marker. Vanilla resident AI then recalculates the trip against the stand-aware graph.
 
 If `m_RideRequest` is non-null, the mod does nothing. At that point a taxi, service request, dispatch record, and vehicle path may already refer to one another; deleting one piece would risk an orphaned request or stranded passenger.
 
@@ -44,7 +44,7 @@ This identifies both standalone taxi stands and stop entities owned by larger tr
 
 The baseline fee and the last value written by the mod are kept separately while pressure is active. This prevents compounding, recognizes external fee changes, survives a save/load made during a surge, and allows exact restoration. When the queue clears—or the feature is disabled—the baseline is restored and the custom component is removed.
 
-Restoration uses a separate ownership query requiring only `TaxiStand` and `TaxiStandFeeBaseline`. It does not require `WaitingPassengers`, because a custom-asset or topology change can remove passenger-count state while the mod-owned fee and its restoration baseline still exist. Such orphaned pressure state is restored on the next pressure-system update.
+Restoration uses a separate ownership query requiring only `TaxiStand` and `TaxiStandFeeBaseline`. It does not require `WaitingPassengers`, because a custom-asset or topology change can remove passenger-count state while the mod-owned fee and its restoration baseline still exist. Such orphaned pressure state is restored on the next pressure-system update only when an exact v1 baseline remains valid and the current fee still equals this mod's last write.
 
 ## Stand supply gate
 
@@ -56,9 +56,21 @@ The gate has strict ownership boundaries:
 - it never changes `TaxiStand.m_TaxiRequest`, a request entity, `ServiceDispatch`, a taxi's `Target`, `CurrentRoute`, `PathOwner`, or taxi flags;
 - it validates referenced entities before counting them and ignores deleted or destroyed entries;
 - it leaves every already-dispatched, arriving, boarding, occupied, or returning taxi untouched; and
-- a serialized `TaxiStandDemandBaseline` marks a mod-owned clear. Below-limit, disable, orphan recovery, and unload remove that marker but never set `RequireVehicles` to true. Equality cannot distinguish the mod's false write from a later vanilla or third-party false write, so only vanilla may recompute positive demand.
+- a valid v1 serialized `TaxiStandDemandBaseline` marks a mod-owned clear. Below-limit, disable, orphan recovery, and unload remove that marker but never set `RequireVehicles` to true. Equality cannot distinguish the mod's false write from a later vanilla or third-party false write, so only vanilla may recompute positive demand. Unknown or malformed markers are quarantined and cannot authorize gating or cleanup.
 
 The count is a logical stand-supply count, not a measured number of curb berths. The game does not expose a verified physical taxi-stand capacity field in the evidence available to this repository. The gate therefore cannot reserve road space, spill taxis to another stand, or guarantee queue clearance. Public declarations do not prove that clearing `RequireVehicles` at this point suppresses a later dispatch. Its effectiveness depends on the exact 1.6.0f1 request/end-frame lifecycle and is a mandatory official-toolchain and in-game test gate.
+
+## Persistent-state compatibility
+
+The three existing component wire layouts are permanently frozen:
+
+- `TaxiLaneAvailabilityBaseline`: `byte, ushort`;
+- `TaxiStandFeeBaseline`: `byte, ushort, ushort`; and
+- `TaxiStandDemandBaseline`: `byte, bool`.
+
+The leading byte must be exactly v1 and the remaining fields must satisfy the component's semantic invariants before the marker can claim ownership. Deserialization consumes the fixed field sequence into temporary values before publishing it. Serialization preserves the stored version; it never rewrites an unknown value to v1. A future feature that needs more persistent fields must add a separate component type instead of changing, extending, reordering, or reinterpreting any of these payloads.
+
+Unsupported-version markers that obey the permanently frozen field sequence, plus semantically malformed v1 markers, are quarantined. Systems log one warning per marker type and loaded city, skip all related game-state mutation, preserve the marker across save and downgrade, and direct the player to the version that created it. Disable and unload likewise leave quarantined state untouched. This cannot make a hypothetical shorter or longer payload safe; changing the sequence under the same component type is prohibited because the reader could fail or lose stream alignment before quarantine. For valid lane state, restoration has an additional last-writer check: the current availability must still equal zero. A later non-zero vanilla or third-party write wins and the supported marker is released without overwriting it.
 
 ## Assignment policy core (not active in the game)
 

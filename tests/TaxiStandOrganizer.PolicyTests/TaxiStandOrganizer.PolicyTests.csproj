@@ -7,6 +7,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\src\TaxiStandOrganizer\Components\TaxiLaneAvailabilityBaseline.cs" Link="TaxiLaneAvailabilityBaseline.cs" />
+    <Compile Include="..\..\src\TaxiStandOrganizer\Components\TaxiStandDemandBaseline.cs" Link="TaxiStandDemandBaseline.cs" />
+    <Compile Include="..\..\src\TaxiStandOrganizer\Components\TaxiStandFeeBaseline.cs" Link="TaxiStandFeeBaseline.cs" />
+    <Compile Include="..\..\src\TaxiStandOrganizer\Policy\PersistentStatePolicy.cs" Link="PersistentStatePolicy.cs" />
     <Compile Include="..\..\src\TaxiStandOrganizer\Policy\TaxiStandPolicy.cs" Link="TaxiStandPolicy.cs" />
     <Compile Include="..\..\src\TaxiStandOrganizer\Policy\StandAssignmentPolicy.cs" Link="StandAssignmentPolicy.cs" />
     <Compile Include="..\..\src\TaxiStandOrganizer\Policy\TaxiStandSupplyPolicy.cs" Link="TaxiStandSupplyPolicy.cs" />

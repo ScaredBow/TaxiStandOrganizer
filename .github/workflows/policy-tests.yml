@@ -47,13 +47,41 @@ jobs:
       - name: Verify source-release hygiene
         run: python3 scripts/check-repository-hygiene.py
 
+      - name: Validate structured evidence JSON
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          def reject_duplicate_keys(pairs):
+              result = {}
+              for key, value in pairs:
+                  if key in result:
+                      raise ValueError(f"duplicate JSON key: {key}")
+                  result[key] = value
+              return result
+
+          paths = sorted(Path("evidence").rglob("*.json"))
+          if not paths:
+              raise SystemExit("No structured evidence JSON files found.")
+          for path in paths:
+              json.loads(
+                  path.read_text(encoding="utf-8"),
+                  object_pairs_hook=reject_duplicate_keys,
+              )
+              print(f"Parsed {path}")
+          PY
+
       - name: Verify local documentation links
         run: python3 scripts/check-doc-links.py
 
       - name: Parse repository YAML
         run: |
           ruby -ryaml -e '
-            Dir["**/*.{yml,yaml}"].each do |path|
+            paths = Dir.glob("**/*.{yml,yaml}", File::FNM_DOTMATCH)
+              .reject { |path| path.start_with?(".git/") }
+              .sort
+            paths.each do |path|
               YAML.load_file(path, aliases: true)
               puts "Parsed #{path}"
             end
@@ -70,3 +98,21 @@ jobs:
 
       - name: Run policy checks
         run: dotnet run --project tests/TaxiStandOrganizer.PolicyTests/TaxiStandOrganizer.PolicyTests.csproj -c Release --no-build
+
+      - name: Restore release-evidence projects
+        run: |
+          dotnet restore tools/TaxiStandOrganizer.ReleaseEvidence/TaxiStandOrganizer.ReleaseEvidence.csproj
+          dotnet restore tests/TaxiStandOrganizer.ReleaseEvidence.Tests/TaxiStandOrganizer.ReleaseEvidence.Tests.csproj
+
+      - name: Build release-evidence projects with warnings as errors
+        run: |
+          dotnet build tools/TaxiStandOrganizer.ReleaseEvidence/TaxiStandOrganizer.ReleaseEvidence.csproj -c Release --no-restore --warnaserror -p:ContinuousIntegrationBuild=true
+          dotnet build tests/TaxiStandOrganizer.ReleaseEvidence.Tests/TaxiStandOrganizer.ReleaseEvidence.Tests.csproj -c Release --no-restore --warnaserror -p:ContinuousIntegrationBuild=true
+
+      - name: Verify release-evidence formatting and analyzers
+        run: |
+          dotnet format tools/TaxiStandOrganizer.ReleaseEvidence/TaxiStandOrganizer.ReleaseEvidence.csproj --verify-no-changes --no-restore --verbosity minimal
+          dotnet format tests/TaxiStandOrganizer.ReleaseEvidence.Tests/TaxiStandOrganizer.ReleaseEvidence.Tests.csproj --verify-no-changes --no-restore --verbosity minimal
+
+      - name: Run release-evidence checks
+        run: dotnet run --project tests/TaxiStandOrganizer.ReleaseEvidence.Tests/TaxiStandOrganizer.ReleaseEvidence.Tests.csproj -c Release --no-build

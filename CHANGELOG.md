@@ -4,22 +4,29 @@ All notable changes to Taxi Stand Organizer are documented here. The project fol
 
 ## [Unreleased]
 
+### Added
+
+- Added a standalone .NET 8 release-evidence harness with exact clean-commit and reviewed `Mod.props`/`Mod.targets` capture, fixed official-host Release build commands, explicit newly created artifact admission, sanitized private build logs, SHA-256 manifests, tamper verification, structured runtime evidence, and a fail-closed maintainer-review gate.
+- Added a source-controlled stable-ID acceptance definition, all-`NotRun` results template, JSON schema, portable harness tests, and a Windows candidate handoff guide.
+
 ### Changed
 
-- Expanded the portable policy suite from 13 to 47 checks, including complete cancellation truth-table coverage, supported-radius boundaries, malformed settings, fee/demand ownership cleanup, monotonic/bounded fee sweeps, token-correlated stand assignment recovery, acknowledged cleanup/handoff, and conservative stand-supply gating.
-- Strengthened CI with warnings-as-errors, formatting verification, read-only permissions, disabled checkout credentials, immutable current action pins, release-metadata checks, and source-package hygiene checks.
+- Expanded the portable policy suite from 13 to 54 checks, including complete cancellation truth-table coverage, supported-radius boundaries, malformed settings, frozen serialized-wire contracts, quarantine and last-writer cleanup, monotonic/bounded fee sweeps, token-correlated stand assignment recovery, acknowledged cleanup/handoff, and conservative stand-supply gating.
+- Strengthened CI with warnings-as-errors, formatting verification, read-only permissions, disabled checkout credentials, immutable current action pins, release-metadata and evidence-JSON checks, hidden GitHub YAML parsing, source-package hygiene, and portable release-evidence tests.
 - Made malformed pickup radii fail closed and preserved newer taxi-stand fee writes from other systems during cleanup.
 - Recorded 1.6.0f1-specific citizen re-planning, U-turn, and large-city performance scenarios in the release evidence matrix.
 - Added a pure citizen-to-stand assignment state machine with deterministic reachable-stand selection, correlated asynchronous operations, bounded recovery, and explicit fail-open cleanup. It remains inactive until a safe game-facing boarding adapter is proven.
 - Added an opt-in stand-supply experiment that clears only vanilla `RequireVehicles` demand after validated live stand-managed and stand-owned dispatched entries reach a configurable limit; active taxi trips and routes remain untouched.
-- Added a serialized stand-demand ownership marker. Cleanup removes the marker but never sets demand to true, because an equal later vanilla or third-party false write cannot be distinguished safely; vanilla remains responsible for recomputing demand.
+- Added a serialized stand-demand ownership marker. Cleanup removes a valid v1 marker but never sets demand to true, because an equal later vanilla or third-party false write cannot be distinguished safely; vanilla remains responsible for recomputing demand.
 - Made the pending curb-call system's after-`ResidentAISystem` ordering explicit in registration as well as attributes.
+- Froze the existing lane, stand-fee, and stand-demand component payloads at v1. Unknown or malformed markers are retained verbatim and ignored so this version cannot overwrite or launder newer save state.
 
 ### Fixed
 
 - Normalized crowding calculations in 64-bit space and saturated before numeric conversion so malformed maximum integer settings cannot overflow.
 - Prevented curb suppression and the pending-call interceptor from acting when a malformed settings asset supplies a catchment radius outside the supported 25–500 m range.
 - Restored mod-owned stand fees through a baseline-specific query even if a topology/custom-asset change removes `WaitingPassengers`.
+- Prevented lane cleanup from restoring over a newer non-zero vanilla or third-party availability write, and prevented incompatible markers from authorizing curb-call cancellation, fee compounding, demand gating, or unload cleanup.
 - Removed embedded image metadata and added structural/CRC validation for the public thumbnail.
 
 ### Verification still required

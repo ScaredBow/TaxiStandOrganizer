@@ -14,7 +14,8 @@ Taxi Stand Organizer is an experimental Cities: Skylines II code-mod prototype d
 
 | Check | Status |
 |---|---|
-| Game-independent policy suite | Passing (47/47) |
+| Game-independent policy suite | Passing (54/54) |
+| Release-evidence harness | Portable build, integrity, tamper, privacy, and fail-closed gate checks passing; no Windows candidate captured yet |
 | Source and documentation review | Complete; release-blocking findings documented |
 | GitHub source publication | Public repository and source-verification workflow are live |
 | Original product scope | Partial: supply shaping is implemented; guaranteed stand boarding and physical taxi admission/holding remain unimplemented |
@@ -30,7 +31,7 @@ The source targets the Cities: Skylines II 1.6.0f1-era internal API. Internal EC
 - **Re-plan only unassigned curb calls.** The interceptor is limited to an empty `RideNeeder` marker before a service request is created. Its guards deliberately leave a request already assigned to a taxi unchanged.
 - **Relieve overloaded stands.** An optional pressure policy is designed to raise the stand's starting fare gradually between configurable soft and hard passenger limits. The signal is capped and records a baseline for later restoration.
 - **Experiment with stand supply demand.** An opt-in system registered after `TaxiStandSystem` clears only `TaxiStandFlags.RequireVehicles` when validated live `RouteVehicle` plus stand-owned `DispatchedRequest` entries reach the configured limit. It never changes an existing taxi, request, target, or route. Whether the cleared bit suppresses a later 1.6.0f1 dispatch is an explicit in-game test, not a source-level claim.
-- **Clean up persistent changes conservatively.** Serialized lane and fee baselines provide guarded restoration paths. The experimental stand-demand marker is removed on cleanup without ever setting demand to true; vanilla remains responsible for recomputing that flag.
+- **Clean up persistent changes conservatively.** Serialized lane and fee baselines provide guarded restoration paths. Exact v1 markers are trusted only while their semantic and last-writer ownership checks hold; unknown or malformed markers are quarantined without changing game state. The experimental stand-demand marker is removed on cleanup without ever setting demand to true; vanilla remains responsible for recomputing that flag.
 - **Avoid destructive vehicle control.** No system in this project deletes, teleports, despawns, or directly steers taxis.
 
 ## What it does not do
@@ -64,6 +65,19 @@ The game-independent policy layer requires the .NET 8 SDK and no game files:
 dotnet run --project tests/TaxiStandOrganizer.PolicyTests/TaxiStandOrganizer.PolicyTests.csproj -c Release
 ```
 
+The standalone release-evidence harness has a separate portable suite:
+
+```text
+dotnet run --project tests/TaxiStandOrganizer.ReleaseEvidence.Tests/TaxiStandOrganizer.ReleaseEvidence.Tests.csproj -c Release
+```
+
+Those checks validate evidence capture and gating logic without invoking a game
+build. On the required Windows host, follow
+[the release-evidence procedure](docs/RELEASE_EVIDENCE.md) to bind a clean
+commit, one newly created official-toolchain artifact, sanitized private logs,
+and the completed matrix. A successful evidence gate means only **eligible for
+maintainer review**; it is not release approval.
+
 The complete mod must be built on Windows with Cities: Skylines II and its official Modding Toolchain installed. See [docs/BUILDING.md](docs/BUILDING.md) for the full setup, build, installation, and clean-build procedure. A normal .NET build without that toolchain is expected to stop at the missing `Mod.props` import.
 
 After building, use [docs/TESTING.md](docs/TESTING.md) to test a disposable save at ferry and train hotspots, across simulation speeds, save/reload, disable, road redraw, stand deletion, and overlapping catchments. Do not infer in-game safety from policy tests alone.
@@ -76,6 +90,7 @@ After building, use [docs/TESTING.md](docs/TESTING.md) to test a disposable save
 - [Compatibility and safe removal](docs/COMPATIBILITY.md)
 - [Troubleshooting](docs/TROUBLESHOOTING.md)
 - [Release checklist](docs/RELEASING.md)
+- [Release-evidence harness](docs/RELEASE_EVIDENCE.md)
 - [Production-readiness record](docs/PRODUCTION_READINESS.md)
 - [1.6 API evidence and safety decisions](docs/API_EVIDENCE.md)
 - [Contributing](CONTRIBUTING.md)

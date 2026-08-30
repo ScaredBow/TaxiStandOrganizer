@@ -40,6 +40,7 @@ public partial class CurbsidePickupSuppressionSystem : GameSystemBase
     private readonly HashSet<Entity> _suppressedLanes = new();
     private bool _initialized;
     private bool _hasFullReconcileDeadline;
+    private bool _hasLoggedQuarantinedBaseline;
     private bool _hasSeenNonTaxiInCurrentWorld;
     private bool _wasGameReady;
     private bool _previouslyEnabled;
@@ -233,6 +234,7 @@ public partial class CurbsidePickupSuppressionSystem : GameSystemBase
         _suppressedLanes.Clear();
         _initialized = false;
         _hasFullReconcileDeadline = false;
+        _hasLoggedQuarantinedBaseline = false;
         _hasSeenNonTaxiInCurrentWorld = false;
         _previouslyEnabled = false;
         _wasTaxiAvailabilityPass = false;
@@ -257,7 +259,24 @@ public partial class CurbsidePickupSuppressionSystem : GameSystemBase
             Entity entity = entities[i];
             TaxiLaneAvailabilityBaseline baseline =
                 EntityManager.GetComponentData<TaxiLaneAvailabilityBaseline>(entity);
-            RestoreLane(entity, baseline.OriginalAvailability, ref actions);
+
+            if (!PersistentStatePolicy.IsValidLaneBaseline(
+                    baseline.SerializedVersion,
+                    baseline.OriginalAvailability))
+            {
+                WarnQuarantinedBaseline(baseline.SerializedVersion);
+                continue;
+            }
+
+            ParkingLane parkingLane = EntityManager.GetComponentData<ParkingLane>(entity);
+            if (PersistentStatePolicy.ShouldRestoreLaneAvailability(
+                    baseline.SerializedVersion,
+                    baseline.OriginalAvailability,
+                    parkingLane.m_TaxiAvailability))
+            {
+                RestoreLane(entity, baseline.OriginalAvailability, ref actions);
+            }
+
             EntityManager.RemoveComponent<TaxiLaneAvailabilityBaseline>(entity);
         }
 
@@ -272,10 +291,29 @@ public partial class CurbsidePickupSuppressionSystem : GameSystemBase
     /// </summary>
     public bool IsLaneSuppressed(Entity lane)
     {
-        return lane != Entity.Null
-            && (_suppressedLanes.Contains(lane)
-                || (EntityManager.Exists(lane)
-                    && EntityManager.HasComponent<TaxiLaneAvailabilityBaseline>(lane)));
+        if (lane == Entity.Null
+            || !EntityManager.Exists(lane)
+            || !EntityManager.HasComponent<ParkingLane>(lane))
+        {
+            return false;
+        }
+
+        ParkingLane parkingLane = EntityManager.GetComponentData<ParkingLane>(lane);
+        if (parkingLane.m_TaxiAvailability != 0)
+        {
+            return false;
+        }
+
+        if (!EntityManager.HasComponent<TaxiLaneAvailabilityBaseline>(lane))
+        {
+            return _suppressedLanes.Contains(lane);
+        }
+
+        TaxiLaneAvailabilityBaseline baseline =
+            EntityManager.GetComponentData<TaxiLaneAvailabilityBaseline>(lane);
+        return PersistentStatePolicy.IsValidLaneBaseline(
+            baseline.SerializedVersion,
+            baseline.OriginalAvailability);
     }
 
     private void ReconcileCatchments(
@@ -299,15 +337,32 @@ public partial class CurbsidePickupSuppressionSystem : GameSystemBase
             Entity entity = lanes[i];
             Curve curve = EntityManager.GetComponentData<Curve>(entity);
             bool insideCatchment = IsAnyCurvePointInsideCatchment(curve, standGrid, radiusMeters);
+            bool hasBaseline = EntityManager.HasComponent<TaxiLaneAvailabilityBaseline>(entity);
+            TaxiLaneAvailabilityBaseline baseline = hasBaseline
+                ? EntityManager.GetComponentData<TaxiLaneAvailabilityBaseline>(entity)
+                : default;
+
+            if (hasBaseline
+                && !PersistentStatePolicy.IsValidLaneBaseline(
+                    baseline.SerializedVersion,
+                    baseline.OriginalAvailability))
+            {
+                // Unknown/malformed state may belong to a newer mod. Do not
+                // overwrite it, adopt it, or use it to cancel a citizen trip.
+                WarnQuarantinedBaseline(baseline.SerializedVersion);
+                continue;
+            }
 
             if (!insideCatchment)
             {
-                if (EntityManager.HasComponent<TaxiLaneAvailabilityBaseline>(entity))
+                if (hasBaseline)
                 {
-                    TaxiLaneAvailabilityBaseline baseline =
-                        EntityManager.GetComponentData<TaxiLaneAvailabilityBaseline>(entity);
-
-                    if (!vanillaTaxiPassApplied)
+                    ParkingLane parkingLane = EntityManager.GetComponentData<ParkingLane>(entity);
+                    if (!vanillaTaxiPassApplied
+                        && PersistentStatePolicy.ShouldRestoreLaneAvailability(
+                            baseline.SerializedVersion,
+                            baseline.OriginalAvailability,
+                            parkingLane.m_TaxiAvailability))
                     {
                         RestoreLane(entity, baseline.OriginalAvailability, ref actions);
                         restored++;
@@ -325,8 +380,7 @@ public partial class CurbsidePickupSuppressionSystem : GameSystemBase
             ParkingLane parkingLane = EntityManager.GetComponentData<ParkingLane>(entity);
             if (parkingLane.m_TaxiAvailability == 0)
             {
-                if (vanillaTaxiPassApplied
-                    && EntityManager.HasComponent<TaxiLaneAvailabilityBaseline>(entity))
+                if (vanillaTaxiPassApplied && hasBaseline)
                 {
                     // Vanilla now says the correct availability is zero, so
                     // no mod-owned value remains to restore.
@@ -338,11 +392,9 @@ public partial class CurbsidePickupSuppressionSystem : GameSystemBase
             // A later vanilla pass or another compatible writer may have
             // supplied a fresher value. Persist the most recent non-zero one
             // so save/load and immediate disable can restore it exactly.
-            var baselineValue = new TaxiLaneAvailabilityBaseline
-            {
-                OriginalAvailability = parkingLane.m_TaxiAvailability,
-            };
-            if (EntityManager.HasComponent<TaxiLaneAvailabilityBaseline>(entity))
+            TaxiLaneAvailabilityBaseline baselineValue =
+                TaxiLaneAvailabilityBaseline.Create(parkingLane.m_TaxiAvailability);
+            if (hasBaseline)
             {
                 EntityManager.SetComponentData(entity, baselineValue);
             }
@@ -364,6 +416,19 @@ public partial class CurbsidePickupSuppressionSystem : GameSystemBase
         {
             Mod.Log.Info($"Taxi curb lanes: protected {suppressed}, restored {restored}, active {_suppressedLanes.Count}.");
         }
+    }
+
+    private void WarnQuarantinedBaseline(byte serializedVersion)
+    {
+        if (_hasLoggedQuarantinedBaseline)
+        {
+            return;
+        }
+
+        _hasLoggedQuarantinedBaseline = true;
+        Mod.Log.Warn(
+            $"Ignored an unsupported or malformed taxi-lane baseline (schema {serializedVersion}). "
+            + "Its state was left untouched; reload the save with the mod version that created it.");
     }
 
     private void RestoreLane(

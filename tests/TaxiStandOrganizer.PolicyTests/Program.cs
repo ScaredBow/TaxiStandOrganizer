@@ -1,3 +1,4 @@
+using TaxiStandOrganizer.Components;
 using TaxiStandOrganizer.Policy;
 
 var tests = new (string Name, Action Run)[]
@@ -54,6 +55,13 @@ var tests = new (string Name, Action Run)[]
     ("cleanup remains owned until a correlated acknowledgement", VerifyCitizenCleanupAcknowledgement),
     ("feature disable cleans up an owned walking path", VerifyCitizenDisableCleanup),
     ("citizen world changes and maximum ticks fail safely", VerifyCitizenWorldAndTickSafety),
+    ("persistent schema accepts only exact v1", VerifyPersistentSchemaVersion),
+    ("lane cleanup requires valid v1 and the owned zero write", VerifyLaneBaselineOwnership),
+    ("fee cleanup requires valid active v1 and the exact last write", VerifyFeeBaselineOwnership),
+    ("demand cleanup recognizes only the mod-owned v1 false marker", VerifyDemandMarkerOwnership),
+    ("serialized component wire order and v1 factories round trip", VerifyPersistentWireOrder),
+    ("unsupported versions with frozen v1 shapes round trip and stay aligned", VerifyUnsupportedVersionRoundTrip),
+    ("truncated component reads never partially authorize state", VerifyTruncatedComponentReads),
     ("fee cleanup restores only this mod's last write", () =>
     {
         Equal(true, TaxiStandPolicy.ShouldRestoreCrowdingFee(250, 100, 250));
@@ -159,6 +167,235 @@ static void VerifyCancellationTruthTable()
     }
 
     Equal(1, eligibleStates);
+}
+
+static void VerifyPersistentSchemaVersion()
+{
+    Equal(false, PersistentStatePolicy.IsSupportedVersion(0));
+    Equal(true, PersistentStatePolicy.IsSupportedVersion(1));
+    Equal(false, PersistentStatePolicy.IsSupportedVersion(2));
+    Equal(false, PersistentStatePolicy.IsSupportedVersion(byte.MaxValue));
+}
+
+static void VerifyLaneBaselineOwnership()
+{
+    Equal(true, PersistentStatePolicy.IsValidLaneBaseline(1, 25));
+    Equal(false, PersistentStatePolicy.IsValidLaneBaseline(0, 25));
+    Equal(false, PersistentStatePolicy.IsValidLaneBaseline(2, 25));
+    Equal(false, PersistentStatePolicy.IsValidLaneBaseline(1, 0));
+
+    Equal(true, PersistentStatePolicy.ShouldRestoreLaneAvailability(1, 25, 0));
+    Equal(false, PersistentStatePolicy.ShouldRestoreLaneAvailability(1, 25, 10));
+    Equal(false, PersistentStatePolicy.ShouldRestoreLaneAvailability(2, 25, 0));
+    Equal(false, PersistentStatePolicy.ShouldRestoreLaneAvailability(1, 0, 0));
+}
+
+static void VerifyFeeBaselineOwnership()
+{
+    Equal(true, PersistentStatePolicy.IsValidFeeBaseline(1, 100, 250));
+    Equal(false, PersistentStatePolicy.IsValidFeeBaseline(0, 100, 250));
+    Equal(false, PersistentStatePolicy.IsValidFeeBaseline(2, 100, 250));
+    Equal(false, PersistentStatePolicy.IsValidFeeBaseline(1, 0, 250));
+    Equal(false, PersistentStatePolicy.IsValidFeeBaseline(1, 100, 100));
+    Equal(false, PersistentStatePolicy.IsValidFeeBaseline(1, 250, 100));
+
+    Equal(true, PersistentStatePolicy.ShouldRestoreStandFee(1, 250, 100, 250));
+    Equal(false, PersistentStatePolicy.ShouldRestoreStandFee(1, 175, 100, 250));
+    Equal(false, PersistentStatePolicy.ShouldRestoreStandFee(2, 250, 100, 250));
+    Equal(false, PersistentStatePolicy.ShouldRestoreStandFee(1, 100, 100, 100));
+}
+
+static void VerifyDemandMarkerOwnership()
+{
+    Equal(true, PersistentStatePolicy.IsValidDemandMarker(1, false));
+    Equal(false, PersistentStatePolicy.IsValidDemandMarker(0, false));
+    Equal(false, PersistentStatePolicy.IsValidDemandMarker(2, false));
+    Equal(false, PersistentStatePolicy.IsValidDemandMarker(1, true));
+}
+
+static void VerifyPersistentWireOrder()
+{
+    TaxiLaneAvailabilityBaseline lane = TaxiLaneAvailabilityBaseline.Create(25);
+    TaxiStandFeeBaseline fee = TaxiStandFeeBaseline.Create(100, 250);
+    TaxiStandDemandBaseline demand = TaxiStandDemandBaseline.Create();
+
+    TokenWriter laneWriter = new();
+    lane.Serialize(laneWriter);
+    EqualTokens(
+        laneWriter.Tokens,
+        new SerializedToken(typeof(byte), (byte)1),
+        new SerializedToken(typeof(ushort), (ushort)25));
+    TaxiLaneAvailabilityBaseline laneCopy = default;
+    laneCopy.Deserialize(new TokenReader(laneWriter.Tokens));
+    Equal(lane.SerializedVersion, laneCopy.SerializedVersion);
+    Equal(lane.OriginalAvailability, laneCopy.OriginalAvailability);
+
+    TokenWriter feeWriter = new();
+    fee.Serialize(feeWriter);
+    EqualTokens(
+        feeWriter.Tokens,
+        new SerializedToken(typeof(byte), (byte)1),
+        new SerializedToken(typeof(ushort), (ushort)100),
+        new SerializedToken(typeof(ushort), (ushort)250));
+    TaxiStandFeeBaseline feeCopy = default;
+    feeCopy.Deserialize(new TokenReader(feeWriter.Tokens));
+    Equal(fee.SerializedVersion, feeCopy.SerializedVersion);
+    Equal(fee.BaseFee, feeCopy.BaseFee);
+    Equal(fee.LastAppliedFee, feeCopy.LastAppliedFee);
+
+    TokenWriter demandWriter = new();
+    demand.Serialize(demandWriter);
+    EqualTokens(
+        demandWriter.Tokens,
+        new SerializedToken(typeof(byte), (byte)1),
+        new SerializedToken(typeof(bool), false));
+    TaxiStandDemandBaseline demandCopy = default;
+    demandCopy.Deserialize(new TokenReader(demandWriter.Tokens));
+    Equal(demand.SerializedVersion, demandCopy.SerializedVersion);
+    Equal(demand.LastAppliedRequiresVehicles, demandCopy.LastAppliedRequiresVehicles);
+}
+
+static void VerifyUnsupportedVersionRoundTrip()
+{
+    var lane = new TaxiLaneAvailabilityBaseline
+    {
+        SerializedVersion = 2,
+        OriginalAvailability = 25,
+    };
+    TokenWriter laneWriter = new();
+    lane.Serialize(laneWriter);
+    TaxiLaneAvailabilityBaseline laneCopy = default;
+    laneCopy.Deserialize(new TokenReader(laneWriter.Tokens));
+    Equal((byte)2, laneCopy.SerializedVersion);
+    Equal((ushort)25, laneCopy.OriginalAvailability);
+    Equal(false, PersistentStatePolicy.IsValidLaneBaseline(
+        laneCopy.SerializedVersion,
+        laneCopy.OriginalAvailability));
+
+    var fee = new TaxiStandFeeBaseline
+    {
+        SerializedVersion = byte.MaxValue,
+        BaseFee = 100,
+        LastAppliedFee = 250,
+    };
+    TokenWriter feeWriter = new();
+    fee.Serialize(feeWriter);
+    TaxiStandFeeBaseline feeCopy = default;
+    feeCopy.Deserialize(new TokenReader(feeWriter.Tokens));
+    Equal(byte.MaxValue, feeCopy.SerializedVersion);
+    Equal((ushort)100, feeCopy.BaseFee);
+    Equal((ushort)250, feeCopy.LastAppliedFee);
+    Equal(false, PersistentStatePolicy.IsValidFeeBaseline(
+        feeCopy.SerializedVersion,
+        feeCopy.BaseFee,
+        feeCopy.LastAppliedFee));
+
+    var demand = new TaxiStandDemandBaseline
+    {
+        SerializedVersion = 0,
+        LastAppliedRequiresVehicles = false,
+    };
+    TokenWriter demandWriter = new();
+    demand.Serialize(demandWriter);
+    TaxiStandDemandBaseline demandCopy = default;
+    demandCopy.Deserialize(new TokenReader(demandWriter.Tokens));
+    Equal((byte)0, demandCopy.SerializedVersion);
+    Equal(false, demandCopy.LastAppliedRequiresVehicles);
+    Equal(false, PersistentStatePolicy.IsValidDemandMarker(
+        demandCopy.SerializedVersion,
+        demandCopy.LastAppliedRequiresVehicles));
+
+    List<SerializedToken> sequentialTokens = new();
+    sequentialTokens.AddRange(laneWriter.Tokens);
+    sequentialTokens.AddRange(feeWriter.Tokens);
+    sequentialTokens.AddRange(demandWriter.Tokens);
+    TokenReader sequentialReader = new(sequentialTokens);
+
+    TaxiLaneAvailabilityBaseline sequentialLane = default;
+    sequentialLane.Deserialize(sequentialReader);
+    Equal(2, sequentialReader.Position);
+    Equal(5, sequentialReader.Remaining);
+
+    TaxiStandFeeBaseline sequentialFee = default;
+    sequentialFee.Deserialize(sequentialReader);
+    Equal(5, sequentialReader.Position);
+    Equal(2, sequentialReader.Remaining);
+
+    TaxiStandDemandBaseline sequentialDemand = default;
+    sequentialDemand.Deserialize(sequentialReader);
+    Equal(7, sequentialReader.Position);
+    Equal(0, sequentialReader.Remaining);
+    Equal((byte)2, sequentialLane.SerializedVersion);
+    Equal(byte.MaxValue, sequentialFee.SerializedVersion);
+    Equal((byte)0, sequentialDemand.SerializedVersion);
+}
+
+static void VerifyTruncatedComponentReads()
+{
+    var lane = new TaxiLaneAvailabilityBaseline
+    {
+        SerializedVersion = 2,
+        OriginalAvailability = 99,
+    };
+    Throws<InvalidDataException>(() => lane.Deserialize(new TokenReader(new[]
+    {
+        new SerializedToken(typeof(byte), (byte)1),
+    })));
+    Equal((byte)2, lane.SerializedVersion);
+    Equal((ushort)99, lane.OriginalAvailability);
+
+    var fee = new TaxiStandFeeBaseline
+    {
+        SerializedVersion = 2,
+        BaseFee = 90,
+        LastAppliedFee = 200,
+    };
+    Throws<InvalidDataException>(() => fee.Deserialize(new TokenReader(new[]
+    {
+        new SerializedToken(typeof(byte), (byte)1),
+        new SerializedToken(typeof(ushort), (ushort)100),
+    })));
+    Equal((byte)2, fee.SerializedVersion);
+    Equal((ushort)90, fee.BaseFee);
+    Equal((ushort)200, fee.LastAppliedFee);
+
+    var demand = new TaxiStandDemandBaseline
+    {
+        SerializedVersion = 2,
+        LastAppliedRequiresVehicles = true,
+    };
+    Throws<InvalidDataException>(() => demand.Deserialize(new TokenReader(new[]
+    {
+        new SerializedToken(typeof(byte), (byte)1),
+    })));
+    Equal((byte)2, demand.SerializedVersion);
+    Equal(true, demand.LastAppliedRequiresVehicles);
+}
+
+static void EqualTokens(
+    IReadOnlyList<SerializedToken> actual,
+    params SerializedToken[] expected)
+{
+    Equal(expected.Length, actual.Count);
+    for (int i = 0; i < expected.Length; i++)
+    {
+        Equal(expected[i], actual[i]);
+    }
+}
+
+static void Throws<TException>(Action action)
+    where TException : Exception
+{
+    try
+    {
+        action();
+    }
+    catch (TException)
+    {
+        return;
+    }
+
+    throw new InvalidOperationException($"Expected {typeof(TException).Name}.");
 }
 
 static void VerifyFeeInvariants()

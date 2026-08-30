@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ScaredBow/TaxiStandOrganizer/evidence/acceptance-matrix.schema.json",
+  "title": "Taxi Stand Organizer acceptance-matrix results",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "candidate", "tester", "testedUtc", "saveCopyId", "results"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "candidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["commit", "artifactSetSha256", "gameBuild", "toolchainVersion"],
+      "properties": {
+        "commit": { "type": "string", "pattern": "^(?:[0-9A-Fa-f]{40}|[0-9A-Fa-f]{64})$" },
+        "artifactSetSha256": { "type": "string", "pattern": "^[0-9A-Fa-f]{64}$" },
+        "gameBuild": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "toolchainVersion": { "type": "string", "minLength": 1, "maxLength": 128 }
+      }
+    },
+    "tester": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "testedUtc": { "type": "string", "format": "date-time" },
+    "saveCopyId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$" },
+    "results": {
+      "type": "array",
+      "minItems": 31,
+      "maxItems": 31,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "status", "variants", "evidenceIds", "notes"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^TSO-[0-9]{3}$" },
+          "status": { "enum": ["Pass", "Fail", "NotRun"] },
+          "variants": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "minLength": 1 },
+            "uniqueItems": true
+          },
+          "evidenceIds": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$" },
+            "uniqueItems": true
+          },
+          "notes": { "type": "string", "minLength": 1, "maxLength": 4096 }
+        }
+      }
+    }
+  }
+}

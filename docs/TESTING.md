@@ -39,6 +39,7 @@ Use a disposable copy of a city and enable detailed logging while diagnosing fai
 | Load a different city in the same session | No lane state or entity handle carries over from the previous city | Not run | — |
 | Redraw a road without changing total lane count | Structural version changes and catchments reconcile | Not run | — |
 | Save and reload under pressure | Baseline remains stable; fee does not compound | Not run | — |
+| Load controlled frozen-shape unsupported-version and malformed-v1 lane, fee, and demand markers | This version logs once per marker type, performs no related game-state mutation or curb-call cancellation, preserves the stored marker version/payload on save, and does not corrupt the save stream | Not run | Use a toolchain-built debug fixture only; retain the original disposable save and test supported v1 cleanup separately. Never create a changed-length payload under these component types. |
 | Simulation at 1×, 2×, 4× | No stranded passengers or duplicate requests | Not run | — |
 | Citizen re-plans after the 1.6.0f1 trip/pathfinding-limit changes | No repeated cancel loop; the citizen reaches a stand, chooses another mode, or continues a valid trip | Not run | — |
 | Taxi route encounters legal and illegal U-turn opportunities | No new U-turn loop or access-road blockage is introduced by the 1.6.0f1 cost changes | Not run | — |
