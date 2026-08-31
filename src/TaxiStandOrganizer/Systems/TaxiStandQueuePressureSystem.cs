@@ -103,12 +103,22 @@ public partial class TaxiStandQueuePressureSystem : GameSystemBase
         // surcharge stranded on a changed/custom stand.
         changed = RestoreOrphanedFees();
 
+        // Snapshots of the two components every stand is measured against.
+        // They come from the same query with no structural change in between,
+        // so index i names the same stand in each, and stands that need no
+        // adjustment cost no random entity lookup. Nothing else writes
+        // TaxiStand between these reads and the writes below: TaxiStandSystem
+        // has already run, and each index is visited once.
         using NativeArray<Entity> stands = _taxiStandQuery.ToEntityArray(Allocator.Temp);
+        using NativeArray<TaxiStand> standData =
+            _taxiStandQuery.ToComponentDataArray<TaxiStand>(Allocator.Temp);
+        using NativeArray<WaitingPassengers> waitingPassengers =
+            _taxiStandQuery.ToComponentDataArray<WaitingPassengers>(Allocator.Temp);
         for (int i = 0; i < stands.Length; i++)
         {
             Entity entity = stands[i];
-            TaxiStand stand = EntityManager.GetComponentData<TaxiStand>(entity);
-            int waiting = EntityManager.GetComponentData<WaitingPassengers>(entity).m_Count;
+            TaxiStand stand = standData[i];
+            int waiting = waitingPassengers[i].m_Count;
             bool pressureRequested = waiting > setting.SoftQueueLimit
                 && setting.MaximumCrowdingMarkupPercent > 0;
 

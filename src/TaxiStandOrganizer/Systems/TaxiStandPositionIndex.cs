@@ -18,22 +18,29 @@ internal static class TaxiStandPositionIndex
         EntityQuery stopQuery,
         Allocator allocator)
     {
-        using NativeArray<Entity> entities = stopQuery.ToEntityArray(Allocator.Temp);
-        var positions = new NativeList<float3>(entities.Length, allocator);
+        // Every transport stop in the city passes through this scan, so the
+        // three stop-side reads come from linear snapshots of the query rather
+        // than a random entity lookup each. All three types are required by the
+        // query, so index i names the same stop in every array. Only the prefab
+        // lookup stays random, over the much smaller set of stop prefabs.
+        using NativeArray<Game.Routes.TransportStop> stops =
+            stopQuery.ToComponentDataArray<Game.Routes.TransportStop>(Allocator.Temp);
+        using NativeArray<PrefabRef> prefabRefs =
+            stopQuery.ToComponentDataArray<PrefabRef>(Allocator.Temp);
+        using NativeArray<Transform> transforms =
+            stopQuery.ToComponentDataArray<Transform>(Allocator.Temp);
 
-        for (int i = 0; i < entities.Length; i++)
+        var positions = new NativeList<float3>(stops.Length, allocator);
+
+        for (int i = 0; i < stops.Length; i++)
         {
-            Entity stop = entities[i];
-            Game.Routes.TransportStop transportStop =
-                entityManager.GetComponentData<Game.Routes.TransportStop>(stop);
             const StopFlags requiredFlags = StopFlags.Active | StopFlags.AllowEnter;
-            if ((transportStop.m_Flags & requiredFlags) != requiredFlags)
+            if ((stops[i].m_Flags & requiredFlags) != requiredFlags)
             {
                 continue;
             }
 
-            PrefabRef prefabRef = entityManager.GetComponentData<PrefabRef>(stop);
-            Entity prefab = prefabRef.m_Prefab;
+            Entity prefab = prefabRefs[i].m_Prefab;
             if (prefab == Entity.Null
                 || !entityManager.Exists(prefab)
                 || !entityManager.HasComponent<TransportStopData>(prefab))
@@ -47,7 +54,7 @@ internal static class TaxiStandPositionIndex
                 continue;
             }
 
-            positions.Add(entityManager.GetComponentData<Transform>(stop).m_Position);
+            positions.Add(transforms[i].m_Position);
         }
 
         return positions;

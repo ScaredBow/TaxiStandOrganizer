@@ -80,31 +80,54 @@ public partial class PendingCurbRideCancellationSystem : GameSystemBase
 
         Dependency.Complete();
 
+        // This system runs every frame to stay inside the RideNeeder handoff
+        // window, and almost every candidate is rejected. Snapshot the four
+        // components the filter reads as linear arrays from the same query, so
+        // the common reject path costs no random entity lookup; every type is
+        // required by the query, so index i names the same citizen in each.
+        // The entity itself is only touched once a citizen passes the filter.
         using NativeArray<Entity> citizens = _pendingRideQuery.ToEntityArray(Allocator.Temp);
+        using NativeArray<RideNeeder> rideNeeders =
+            _pendingRideQuery.ToComponentDataArray<RideNeeder>(Allocator.Temp);
+        using NativeArray<Resident> residents =
+            _pendingRideQuery.ToComponentDataArray<Resident>(Allocator.Temp);
+        using NativeArray<HumanCurrentLane> currentLanes =
+            _pendingRideQuery.ToComponentDataArray<HumanCurrentLane>(Allocator.Temp);
+        using NativeArray<PathOwner> pathOwners =
+            _pendingRideQuery.ToComponentDataArray<PathOwner>(Allocator.Temp);
         int replanRequestCount = 0;
 
         for (int i = 0; i < citizens.Length; i++)
         {
-            Entity citizen = citizens[i];
-            RideNeeder rideNeeder = EntityManager.GetComponentData<RideNeeder>(citizen);
-            bool hasAssignedRequest = rideNeeder.m_RideRequest != Entity.Null;
-            Resident resident = EntityManager.GetComponentData<Resident>(citizen);
-            bool hasActiveTransportState =
-                (resident.m_Flags & (ResidentFlags.InVehicle | ResidentFlags.WaitingTransport)) != 0;
-            HumanCurrentLane currentLane = EntityManager.GetComponentData<HumanCurrentLane>(citizen);
-            PathOwner pathOwner = EntityManager.GetComponentData<PathOwner>(citizen);
+            HumanCurrentLane currentLane = currentLanes[i];
             const CreatureLaneFlags requiredPickupFlags = CreatureLaneFlags.ParkingSpace | CreatureLaneFlags.Taxi;
             if ((currentLane.m_Flags & requiredPickupFlags) != requiredPickupFlags)
             {
                 continue;
             }
 
+            RideNeeder rideNeeder = rideNeeders[i];
+            bool hasAssignedRequest = rideNeeder.m_RideRequest != Entity.Null;
+            if (hasAssignedRequest)
+            {
+                // A taxi, service request, dispatch record and vehicle path may
+                // already refer to one another, so this citizen is vanilla's.
+                // Both ShouldCancelPendingCurbRide and the diagnostic below
+                // require !hasAssignedRequest, so nothing is skipped by leaving
+                // early -- including the IsLaneSuppressed lookup, which can
+                // reach the EntityManager.
+                continue;
+            }
+
+            Entity citizen = citizens[i];
+            bool hasActiveTransportState =
+                (residents[i].m_Flags & (ResidentFlags.InVehicle | ResidentFlags.WaitingTransport)) != 0;
+            PathOwner pathOwner = pathOwners[i];
             bool laneIsSuppressed =
                 _curbsidePickupSuppressionSystem.IsLaneSuppressed(currentLane.m_Lane);
             bool pathCanReplan =
                 (pathOwner.m_State & (PathFlags.Pending | PathFlags.Stuck)) == 0;
-            if (!hasAssignedRequest
-                && laneIsSuppressed
+            if (laneIsSuppressed
                 && !pathCanReplan
                 && !hasActiveTransportState
                 && setting.DiagnosticLogging

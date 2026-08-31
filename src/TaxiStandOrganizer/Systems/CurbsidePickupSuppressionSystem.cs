@@ -33,6 +33,7 @@ public partial class CurbsidePickupSuppressionSystem : GameSystemBase
     private const uint FullReconcileInterval = 1024;
 
     private EntityQuery _parkingLaneQuery;
+    private EntityQuery _laneStructureQuery;
     private EntityQuery _modifiedLaneQuery;
     private EntityQuery _taxiStopQuery;
     private ResourceAvailabilitySystem _resourceAvailabilitySystem = null!;
@@ -83,6 +84,24 @@ public partial class CurbsidePickupSuppressionSystem : GameSystemBase
                 ComponentType.ReadOnly<Deleted>(),
                 ComponentType.ReadOnly<Destroyed>(),
                 ComponentType.ReadOnly<Temp>(),
+            },
+        });
+
+        // Structural-change signal only. GetCombinedComponentOrderVersion sums
+        // the order version of every component a query names, the None clause
+        // included, and those versions are global per component type rather
+        // than per matched chunk. Asking _parkingLaneQuery would therefore
+        // track PrefabRef, Deleted, Destroyed and Temp. All four move many
+        // times per second in an ordinary city, so topologyChanged was true on
+        // essentially every update and the reconcile gate below never held.
+        // ParkingLane alone moves when parking lanes are actually created,
+        // destroyed or re-shaped; value-only geometry edits never moved this
+        // number either way and are still caught by FullReconcileInterval.
+        _laneStructureQuery = GetEntityQuery(new EntityQueryDesc
+        {
+            All = new[]
+            {
+                ComponentType.ReadOnly<NetParkingLane>(),
             },
         });
 
@@ -197,7 +216,7 @@ public partial class CurbsidePickupSuppressionSystem : GameSystemBase
             Allocator.Temp);
 
         ulong standSignature = CalculateStandSignature(stopPositions);
-        int laneOrderVersion = _parkingLaneQuery.GetCombinedComponentOrderVersion();
+        int laneOrderVersion = _laneStructureQuery.GetCombinedComponentOrderVersion();
         bool settingsChanged = enabled != _previouslyEnabled || setting.PickupRadiusMeters != _previousRadius;
         bool topologyChanged = standSignature != _previousStandSignature
             || laneOrderVersion != _previousLaneOrderVersion;
@@ -337,7 +356,12 @@ public partial class CurbsidePickupSuppressionSystem : GameSystemBase
         bool diagnosticLogging,
         bool vanillaTaxiPassApplied)
     {
+        // Both snapshots come from the same query before any structural change
+        // below, so index i names the same lane in each. Reading curves as one
+        // linear array avoids a random entity lookup for every parking lane in
+        // the city, and the catchment test rejects most of them.
         using NativeArray<Entity> lanes = _parkingLaneQuery.ToEntityArray(Allocator.Temp);
+        using NativeArray<Curve> curves = _parkingLaneQuery.ToComponentDataArray<Curve>(Allocator.Temp);
         using var actions = new NativeList<TimeActionData>(Allocator.Temp);
         Dictionary<long, List<float3>> standGrid = BuildStandGrid(stopPositions, radiusMeters);
         int suppressed = 0;
@@ -350,8 +374,7 @@ public partial class CurbsidePickupSuppressionSystem : GameSystemBase
         for (int i = 0; i < lanes.Length; i++)
         {
             Entity entity = lanes[i];
-            Curve curve = EntityManager.GetComponentData<Curve>(entity);
-            bool insideCatchment = IsAnyCurvePointInsideCatchment(curve, standGrid, radiusMeters);
+            bool insideCatchment = IsAnyCurvePointInsideCatchment(curves[i], standGrid, radiusMeters);
             bool hasBaseline = EntityManager.HasComponent<TaxiLaneAvailabilityBaseline>(entity);
             TaxiLaneAvailabilityBaseline baseline = hasBaseline
                 ? EntityManager.GetComponentData<TaxiLaneAvailabilityBaseline>(entity)

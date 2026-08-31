@@ -458,9 +458,12 @@ public static class PathSafety
         var relative = Path.GetRelativePath(root, full);
         var current = root;
         var segmentNumber = 0;
-        foreach (var segment in relative.Split(
-                     [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
-                     StringSplitOptions.RemoveEmptyEntries))
+        // Bind the separators to an explicitly typed local first. Passing the
+        // collection expression straight into Split is ambiguous between the
+        // char[] and string overloads on .NET SDK 8.0.1xx compilers, so the
+        // project built only on the newer SDK that CI happens to resolve.
+        char[] separators = [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar];
+        foreach (var segment in relative.Split(separators, StringSplitOptions.RemoveEmptyEntries))
         {
             segmentNumber++;
             current = Path.Combine(current, segment);
@@ -489,9 +492,12 @@ public static class PathSafety
         RejectReparsePoint(rootFull);
         var relative = Path.GetRelativePath(rootFull, targetFull);
         var current = rootFull;
-        foreach (var segment in relative.Split(
-                     [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
-                     StringSplitOptions.RemoveEmptyEntries))
+        // Bind the separators to an explicitly typed local first. Passing the
+        // collection expression straight into Split is ambiguous between the
+        // char[] and string overloads on .NET SDK 8.0.1xx compilers, so the
+        // project built only on the newer SDK that CI happens to resolve.
+        char[] separators = [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar];
+        foreach (var segment in relative.Split(separators, StringSplitOptions.RemoveEmptyEntries))
         {
             current = Path.Combine(current, segment);
             if (File.Exists(current) || Directory.Exists(current))

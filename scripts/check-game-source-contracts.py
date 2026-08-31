@@ -144,6 +144,44 @@ def check_csharp_sources() -> None:
         if fragment not in pending_text:
             fail(f"Pending curb interception lost its {description}: {fragment}")
 
+    # The reconcile gate is only meaningful if its change signal is narrow.
+    # GetCombinedComponentOrderVersion sums *global* per-component-type order
+    # versions for every type a query names, its None clause included. Sourcing
+    # it from a query that names PrefabRef, Deleted, Destroyed or Temp makes the
+    # signal change many times per second, so the gate never holds and the
+    # full city-wide lane reconcile runs on every update.
+    order_version_queries = re.findall(
+        r"(\w+)\.GetCombinedComponentOrderVersion\(\)",
+        curb_text,
+    )
+    if order_version_queries != ["_laneStructureQuery"]:
+        fail(
+            "Curb suppression must read its structural signal exactly once, from "
+            f"_laneStructureQuery; found {order_version_queries or 'no call'}."
+        )
+    lane_structure_query = re.search(
+        r"_laneStructureQuery = GetEntityQuery\(new EntityQueryDesc\s*\{(.*?)\}\);",
+        curb_text,
+        re.DOTALL,
+    )
+    if lane_structure_query is None:
+        fail("_laneStructureQuery must be declared with an explicit EntityQueryDesc.")
+    signal_body = lane_structure_query.group(1)
+    signal_types = sorted(
+        set(re.findall(r"ComponentType\.\w+<([^>]+)>", signal_body))
+    )
+    if signal_types != ["NetParkingLane"]:
+        fail(
+            "_laneStructureQuery must name the ParkingLane alias only; found "
+            f"{signal_types}. Any extra type makes the reconcile gate fire "
+            "continuously."
+        )
+    if "None" in signal_body:
+        fail(
+            "_laneStructureQuery must not declare a None clause; excluded types "
+            "are summed into the order version too."
+        )
+
     curb_registrations = re.findall(
         r"Update(?:After|Before)<CurbsidePickupSuppressionSystem\s*,\s*([^>]+)>",
         mod_text,
