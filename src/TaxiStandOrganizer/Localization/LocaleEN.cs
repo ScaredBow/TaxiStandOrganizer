@@ -33,14 +33,14 @@ public sealed class LocaleEN : IDictionarySource
             { _setting.GetOptionLabelLocaleID(nameof(Setting.PickupRadiusMeters)), "Taxi stand catchment (metres)" },
             { _setting.GetOptionDescLocaleID(nameof(Setting.PickupRadiusMeters)), "A parking lane is protected along its full length when its curve comes within this distance of an active passenger taxi stop." },
             { _setting.GetOptionLabelLocaleID(nameof(Setting.CancelPendingCurbCalls)), "Request re-plan for safe unassigned calls" },
-            { _setting.GetOptionDescLocaleID(nameof(Setting.CancelPendingCurbCalls)), "For an unassigned ready path, removes the empty curb marker and asks vanilla to re-plan. Assigned, in-vehicle, pending, and stuck states are left untouched." },
+            { _setting.GetOptionDescLocaleID(nameof(Setting.CancelPendingCurbCalls)), "For an unassigned ready path, removes the empty curb marker and asks vanilla to re-plan. Assigned, queued-for-transport, in-vehicle, pending, and stuck states are left untouched." },
 
             { _setting.GetOptionLabelLocaleID(nameof(Setting.QueuePressureEnabled)), "Experimental crowding price signal" },
             { _setting.GetOptionDescLocaleID(nameof(Setting.QueuePressureEnabled)), "Off by default. Temporarily increases a crowded stand's starting fare. Passenger, fare, and traffic effects are unproven; riders may pay the higher fare while active." },
-            { _setting.GetOptionLabelLocaleID(nameof(Setting.StandSupplyLimitEnabled)), "Experimental stand-demand gate" },
-            { _setting.GetOptionDescLocaleID(nameof(Setting.StandSupplyLimitEnabled)), "Off by default. Clears a stand-demand flag at the configured logical count. Downstream dispatch and traffic effects are unproven and require private in-game testing." },
+            { _setting.GetOptionLabelLocaleID(nameof(Setting.StandAdmissionEnabled)), "Experimental stand admission" },
+            { _setting.GetOptionDescLocaleID(nameof(Setting.StandAdmissionEnabled)), "Off by default. Defers only new stand dispatch while the validated logical taxi count is full. Existing taxis and routes are never changed." },
             { _setting.GetOptionLabelLocaleID(nameof(Setting.MaximumManagedTaxisPerStand)), "Managed taxis per stand" },
-            { _setting.GetOptionDescLocaleID(nameof(Setting.MaximumManagedTaxisPerStand)), "Logical count at which the experiment clears the stand-demand flag. This is not physical berth capacity and does not create a holding area." },
+            { _setting.GetOptionDescLocaleID(nameof(Setting.MaximumManagedTaxisPerStand)), "Logical count at which new stand dispatch is metered. This is not physical berth capacity and does not create a holding area." },
             { _setting.GetOptionLabelLocaleID(nameof(Setting.SoftQueueLimit)), "Soft passenger limit" },
             { _setting.GetOptionDescLocaleID(nameof(Setting.SoftQueueLimit)), "The queue length at which overload protection starts." },
             { _setting.GetOptionLabelLocaleID(nameof(Setting.HardQueueLimit)), "Full-pressure passenger limit" },
@@ -49,7 +49,7 @@ public sealed class LocaleEN : IDictionarySource
             { _setting.GetOptionDescLocaleID(nameof(Setting.MaximumCrowdingMarkupPercent)), "Maximum temporary percentage added to the stand's starting fare. The original fare is restored when the queue clears." },
 
             { _setting.GetOptionLabelLocaleID(nameof(Setting.DiagnosticLogging)), "Detailed logging" },
-            { _setting.GetOptionDescLocaleID(nameof(Setting.DiagnosticLogging)), "Writes counts of protected lanes, requested vanilla re-plans, cleared stand-demand flags, and adjusted fares to the game log." },
+            { _setting.GetOptionDescLocaleID(nameof(Setting.DiagnosticLogging)), "Writes counts of protected lanes, requested vanilla re-plans, held stand requests, bounded watchdog permits, and adjusted fares to the game log." },
         };
     }
 

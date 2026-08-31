@@ -5,7 +5,7 @@
 
 ![Taxi Stand Organizer thumbnail](src/TaxiStandOrganizer/Properties/Thumbnail.png)
 
-Taxi Stand Organizer is an experimental Cities: Skylines II code-mod prototype designed to reduce taxi gridlock around ferry terminals, train stations, and other transport hotspots. Near a recognized taxi stand, its systems are intended to remove curbside taxi pickup choices while leaving the stand route available. It also includes bounded passenger-demand pressure and an opt-in experiment that clears the stand's new-taxi demand flag after its validated vanilla-managed supply reaches a configurable limit.
+Taxi Stand Organizer is an experimental Cities: Skylines II code-mod prototype designed to reduce taxi gridlock around ferry terminals, train stations, and other transport hotspots. Near a recognized taxi stand, its systems are intended to remove curbside taxi pickup choices while leaving the stand route available. It also includes bounded passenger-demand pressure and an opt-in logical admission controller that defers a new stand taxi request before vanilla dispatch when the validated inbound supply has reached a configurable limit.
 
 > [!WARNING]
 > This repository publishes experimental source code, not a supported mod release. The game-facing project has not yet been built or tested in-game against the official Windows Modding Toolchain in this workspace. Build and test only on a copy of a save. No compiled release should be distributed until the release gate in [docs/RELEASING.md](docs/RELEASING.md) passes.
@@ -14,11 +14,11 @@ Taxi Stand Organizer is an experimental Cities: Skylines II code-mod prototype d
 
 | Check | Status |
 |---|---|
-| Game-independent policy suite | Passing (59/59) |
+| Game-independent policy suite | Passing (63/63) |
 | Release-evidence harness | Portable build, integrity, tamper, privacy, and fail-closed gate checks passing; no Windows candidate captured yet |
 | Source and documentation review | Complete; release-blocking findings documented |
 | GitHub source publication | Public repository and source-verification workflow are live |
-| Original product scope | Partial: supply shaping is implemented; guaranteed stand boarding and physical taxi admission/holding remain unimplemented |
+| Original product scope | Partial: logical pre-dispatch stand admission is implemented; guaranteed stand boarding and physical taxi admission/holding remain unimplemented |
 | Official Modding Toolchain Release build | Pending on Windows with the target game installed |
 | In-game acceptance matrix | Pending |
 | Public binary / Paradox Mods release | Not approved; publish configuration remains Private |
@@ -28,17 +28,17 @@ The source targets the Cities: Skylines II 1.6.0f1-era internal API. Internal EC
 ## Intended behavior (pending in-game validation)
 
 - **Protect stand catchments.** The systems are designed to disable only the taxi-boarding transition on parking-lane paths near ordinary roadside stands and stands embedded in buildings such as the Ferry Terminal and Train Terminus. Forward road traffic and normal parking are intended to remain available.
-- **Re-plan only safe, unassigned curb calls.** The interceptor is limited to an empty `RideNeeder` marker before a service request is created. Its guards deliberately leave a request already assigned to a taxi unchanged. A citizen whose path is already pending or stuck fails open and is recorded once in diagnostic mode, because vanilla will not consume an obsolete-path request in that state.
+- **Re-plan only safe, unassigned curb calls.** The interceptor is limited to an empty `RideNeeder` marker before a service request is created. Its guards deliberately leave assigned requests, `WaitingTransport` queues, `InVehicle` transitions, and citizens with `CurrentVehicle` unchanged. A citizen whose path is already pending or stuck fails open and is recorded once in diagnostic mode, because vanilla will not consume an obsolete-path request in that state.
 - **Test a crowding price signal.** An off-by-default experimental policy can raise the stand's starting fare gradually between configurable soft and hard passenger limits. The signal is capped and records a baseline for later restoration; passenger and traffic effects remain unproven.
-- **Experiment with stand supply demand.** An opt-in system registered after `TaxiStandSystem` clears only `TaxiStandFlags.RequireVehicles` when the distinct validated taxis represented by live `RouteVehicle` and stand-owned `DispatchedRequest` entries reach the configured limit. A dispatched request counts only while its live taxi handler is marked dispatched and owns that exact request at the front of its service-dispatch buffer; a taxi represented in both stand buffers counts once. The system never changes an existing taxi, request, target, or route. Whether the cleared bit suppresses a later 1.6.0f1 dispatch is an explicit in-game test, not a source-level claim.
-- **Clean up persistent changes conservatively.** Serialized lane and fee baselines provide guarded restoration paths. Exact v1 markers are trusted only while their semantic and last-writer ownership checks hold; unknown or malformed markers are quarantined without changing game state. The experimental stand-demand marker is removed on cleanup without ever setting demand to true; vanilla remains responsible for recomputing that flag.
+- **Meter only a pristine stand request, before dispatch.** The off-by-default admission controller runs immediately before `TaxiDispatchSystem` and only at that request's next dispatch bucket. At the configured logical inbound limit it writes `ServiceRequest.m_Cooldown = 1`, deferring vanilla path submission by one request cycle. It preserves any non-zero vanilla cooldown and fails open for an inactive/unsupported stand, `SkipCooldown`, dispatched, path-owned, deleted, destroyed, temporary, or non-stand requests. It holds eight matching pristine opportunities, permits the ninth, resets the deferral budget, and repeats while saturation remains. Replacing the tracked request, or that request becoming dead, dispatched, or path-owned, clears its transient budget. It never edits an active taxi, route, path, target, or dispatch buffer.
+- **Keep admission state transient.** The controller does not add a serialized stand-demand marker or treat a logical count as physical berth capacity. It clears its managed hold bookkeeping on a world change and deliberately does not try to overwrite a saved vanilla cooldown. After preload, not-ready recovery, or re-enabling the feature, it observes one complete 16-bucket cycle without writing holds; no custom hold history survives a reload.
 - **Avoid destructive vehicle control.** No system in this project deletes, teleports, despawns, or directly steers taxis.
 
 ## What it does not do
 
 The 0.1 source implements logic designed to suppress nearby curb pickup paths; that game-facing effect still requires the official build and in-game matrix. It does not hard-bind a citizen to one specific stand. A citizen may walk to an available stand or choose another transport mode when re-planning. The repository contains a tested, token-correlated assignment/recovery policy core, but no game-facing adapter activates it because a pedestrian path to a stand does not itself prove the required taxi-boarding handoff.
 
-The supply experiment writes only the vanilla stand-demand bit; whether that write actually limits a subsequent 1.6.0f1 dispatch is not yet proven. It does not measure physical curb berths, stop an arriving taxi, reserve a holding area, redirect a taxi to another stand or depot, or guarantee that a road queue will clear. Those remain explicit game-integration and in-game acceptance gates.
+The admission controller meters only an undispatched request; it does not measure physical curb berths, stop an arriving taxi, reserve a holding area, redirect a taxi to another stand or depot, or guarantee that a road queue will clear. Its periodic eight-deferral retry prevents admission itself from suppressing a continuously pristine eligible request indefinitely, but it is not a strict capacity ceiling and cannot promise zero passenger delay or general starvation freedom. Exact official-toolchain and in-game acceptance evidence is still required.
 
 Because taxi availability is stored per lane, a parking lane that touches a catchment is protected along its full length. Short access-road segments around terminals give more precise boundaries.
 
@@ -49,7 +49,7 @@ Because taxi availability is stored per lane, a parking lane that touches a catc
 | Taxi-stand catchment | 200 m |
 | Re-plan unassigned curb calls | On |
 | Experimental crowding price signal | Off |
-| Experimental stand-demand gate | Off (experimental) |
+| Experimental stand-admission gate | Off (experimental) |
 | Managed taxis per stand | 4 |
 | Soft passenger limit | 12 |
 | Full-pressure passenger limit | 30 |
@@ -102,7 +102,7 @@ After building, use [docs/TESTING.md](docs/TESTING.md) to test a disposable save
 
 ## Compatibility
 
-The implementation uses small ECS interceptors rather than replacing `ResidentAISystem`, reducing its compatibility footprint. Conflicts are still possible with mods that replace resident/taxi pathfinding, write `ParkingLane.m_TaxiAvailability`, continuously modify `TaxiStand.m_StartingFee`, or manage `TaxiStandFlags.RequireVehicles`. If another mod controls the same behavior, enable it in only one mod. See [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
+The implementation uses small ECS interceptors rather than replacing `ResidentAISystem` or taxi AI, reducing its compatibility footprint. Conflicts are still possible with mods that replace resident/taxi pathfinding, write `ParkingLane.m_TaxiAvailability`, continuously modify `TaxiStand.m_StartingFee`, or write stand requests and `ServiceRequest` cooldowns. If another mod controls the same behavior, enable it in only one mod. See [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
 ## Contributing and reporting problems
 

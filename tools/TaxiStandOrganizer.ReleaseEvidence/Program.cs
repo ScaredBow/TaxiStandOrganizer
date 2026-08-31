@@ -28,6 +28,8 @@ public static class ProgramEntry
                     return RunAttach(options);
                 case "verify":
                     return RunVerify(options);
+                case "init-matrix":
+                    return RunInitMatrix(options);
                 case "gate":
                     return RunGate(options);
                 default:
@@ -112,6 +114,17 @@ public static class ProgramEntry
         return 0;
     }
 
+    private static int RunInitMatrix(CliOptions options)
+    {
+        options.RequireOnly("bundle", "definition", "output");
+        new MatrixInitializationService().Initialize(
+            options.RequiredSingle("bundle"),
+            options.RequiredSingle("definition"),
+            options.RequiredSingle("output"));
+        Console.WriteLine("initialized_not_run_matrix");
+        return 0;
+    }
+
     private static int RunGate(CliOptions options)
     {
         options.RequireOnly("bundle", "definition", "matrix");
@@ -139,7 +152,8 @@ public static class ProgramEntry
         Console.Error.WriteLine(
             "Commands: preflight --repo PATH; capture --repo PATH --output PATH --game-build VERSION "
             + "--toolchain-version VERSION --artifact PATH [...]; attach --bundle PATH --id ID --role ROLE "
-            + "--file PATH; verify --bundle PATH; gate --bundle PATH --definition PATH --matrix PATH");
+            + "--file PATH; verify --bundle PATH; init-matrix --bundle PATH --definition PATH --output PATH; "
+            + "gate --bundle PATH --definition PATH --matrix PATH");
         return 2;
     }
 }

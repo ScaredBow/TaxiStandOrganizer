@@ -35,15 +35,17 @@ var tests = new (string Name, Action Run)[]
     ("grid cell packing keeps signed coordinate fields disjoint", VerifyGridCellPacking),
     ("stand signatures ignore collection order but detect topology changes", VerifyStandSignature),
     ("unassigned curb call is eligible", () =>
-        Equal(true, TaxiStandPolicy.ShouldCancelPendingCurbRide(true, false, true, true))),
+        Equal(true, TaxiStandPolicy.ShouldCancelPendingCurbRide(true, false, false, true, true))),
     ("assigned request is never cancelled", () =>
-        Equal(false, TaxiStandPolicy.ShouldCancelPendingCurbRide(true, true, true, true))),
+        Equal(false, TaxiStandPolicy.ShouldCancelPendingCurbRide(true, true, false, true, true))),
+    ("active vanilla transport state is never cancelled", () =>
+        Equal(false, TaxiStandPolicy.ShouldCancelPendingCurbRide(true, false, true, true, true))),
     ("disabled feature never cancels", () =>
-        Equal(false, TaxiStandPolicy.ShouldCancelPendingCurbRide(false, false, true, true))),
+        Equal(false, TaxiStandPolicy.ShouldCancelPendingCurbRide(false, false, false, true, true))),
     ("unsuppressed lane is never cancelled", () =>
-        Equal(false, TaxiStandPolicy.ShouldCancelPendingCurbRide(true, false, false, true))),
+        Equal(false, TaxiStandPolicy.ShouldCancelPendingCurbRide(true, false, false, false, true))),
     ("a pending or stuck path keeps its curb call", () =>
-        Equal(false, TaxiStandPolicy.ShouldCancelPendingCurbRide(true, false, true, false))),
+        Equal(false, TaxiStandPolicy.ShouldCancelPendingCurbRide(true, false, false, true, false))),
     ("curb cancellation truth table has exactly one eligible state", VerifyCancellationTruthTable),
     ("stand selection ignores unreachable, stale, and late routes", VerifyStandSelectionSafety),
     ("stand selection is deterministic and avoids overload when possible", VerifyStandSelectionOrder),
@@ -64,7 +66,6 @@ var tests = new (string Name, Action Run)[]
     ("persistent schema accepts only exact v1", VerifyPersistentSchemaVersion),
     ("lane cleanup requires valid v1 and the owned zero write", VerifyLaneBaselineOwnership),
     ("fee cleanup requires valid active v1 and the exact last write", VerifyFeeBaselineOwnership),
-    ("demand cleanup recognizes only the mod-owned v1 false marker", VerifyDemandMarkerOwnership),
     ("serialized component wire order and v1 factories round trip", VerifyPersistentWireOrder),
     ("unsupported versions with frozen v1 shapes round trip and stay aligned", VerifyUnsupportedVersionRoundTrip),
     ("truncated component reads never partially authorize state", VerifyTruncatedComponentReads),
@@ -104,12 +105,16 @@ var tests = new (string Name, Action Run)[]
     ("half-unit crowding fee rounds away from zero", () =>
         Equal((ushort)2, TaxiStandPolicy.ComputeCrowdingFee(1, 1, 0, 2, 100))),
     ("crowding fee is monotonic and bounded across supported settings", VerifyFeeInvariants),
-    ("managed taxi limit accepts only supported settings", VerifySupplyLimitBoundaries),
-    ("stand supply gate clears demand exactly at the limit", VerifySupplyLimitBoundary),
-    ("stand supply gate preserves demand below the limit", VerifySupplyBelowLimit),
-    ("disabled or inactive stand demand is never rewritten", VerifySupplyOwnershipGuards),
-    ("invalid supply evidence fails open", VerifySupplyInvalidEvidence),
-    ("managed taxi observations saturate without overflow", VerifySupplySaturation),
+    ("managed taxi admission limit accepts only supported settings", VerifyAdmissionLimitBoundaries),
+    ("dispatcher opportunity formula matches all sixteen request groups", VerifyAdmissionDispatcherOpportunities),
+    ("post-load admission warm-up consumes exactly one full dispatcher cycle", VerifyAdmissionWarmupCycle),
+    ("only active supported taxi passenger stands are admitted", VerifyAdmissionStandSupportTruthTable),
+    ("admission guard combinations fail open exhaustively", VerifyAdmissionGuardTruthTable),
+    ("eight actual dispatcher opportunities are held before one watchdog permit", VerifyAdmissionWatchdogSequence),
+    ("watchdog permits repeat only after each fresh eight-hold budget", VerifyAdmissionWatchdogPeriodicity),
+    ("a changed stand request starts a fresh bounded deferral count", VerifyAdmissionRequestChange),
+    ("tracked request lifecycle reset rules are exhaustive", VerifyAdmissionRequestLifecycleReset),
+    ("below-limit, disabled, and invalid observations reset transient admission", VerifyAdmissionResetDecisions),
 };
 
 int failures = 0;
@@ -158,7 +163,7 @@ static void VerifyNumericSettingsBounds()
         int.MinValue,
         int.MinValue);
     Equal(TaxiStandPolicy.MinimumPickupRadiusMeters, low.PickupRadiusMeters);
-    Equal(TaxiStandSupplyPolicy.MinimumManagedTaxiLimit, low.MaximumManagedTaxisPerStand);
+    Equal(TaxiStandAdmissionPolicy.MinimumManagedTaxiLimit, low.MaximumManagedTaxisPerStand);
     Equal(TaxiStandPolicy.MinimumSoftQueueLimit, low.SoftQueueLimit);
     Equal(TaxiStandPolicy.MinimumHardQueueLimit, low.HardQueueLimit);
     Equal(TaxiStandPolicy.MinimumCrowdingMarkupPercent, low.MaximumCrowdingMarkupPercent);
@@ -170,7 +175,7 @@ static void VerifyNumericSettingsBounds()
         int.MaxValue,
         int.MaxValue);
     Equal(TaxiStandPolicy.MaximumPickupRadiusMeters, high.PickupRadiusMeters);
-    Equal(TaxiStandSupplyPolicy.MaximumManagedTaxiLimit, high.MaximumManagedTaxisPerStand);
+    Equal(TaxiStandAdmissionPolicy.MaximumManagedTaxiLimit, high.MaximumManagedTaxisPerStand);
     Equal(TaxiStandPolicy.MaximumSoftQueueLimit, high.SoftQueueLimit);
     Equal(TaxiStandPolicy.MaximumHardQueueLimit, high.HardQueueLimit);
     Equal(TaxiStandPolicy.MaximumCrowdingMarkupPercent, high.MaximumCrowdingMarkupPercent);
@@ -276,23 +281,28 @@ static void VerifyCancellationTruthTable()
     {
         foreach (bool hasAssignedRequest in new[] { false, true })
         {
-            foreach (bool laneIsSuppressed in new[] { false, true })
+            foreach (bool hasActiveTransportState in new[] { false, true })
             {
-                foreach (bool pathCanReplan in new[] { false, true })
+                foreach (bool laneIsSuppressed in new[] { false, true })
                 {
-                    bool actual = TaxiStandPolicy.ShouldCancelPendingCurbRide(
-                        featureEnabled,
-                        hasAssignedRequest,
-                        laneIsSuppressed,
-                        pathCanReplan);
-                    bool expected = featureEnabled
-                        && !hasAssignedRequest
-                        && laneIsSuppressed
-                        && pathCanReplan;
-                    Equal(expected, actual);
-                    if (actual)
+                    foreach (bool pathCanReplan in new[] { false, true })
                     {
-                        eligibleStates++;
+                        bool actual = TaxiStandPolicy.ShouldCancelPendingCurbRide(
+                            featureEnabled,
+                            hasAssignedRequest,
+                            hasActiveTransportState,
+                            laneIsSuppressed,
+                            pathCanReplan);
+                        bool expected = featureEnabled
+                            && !hasAssignedRequest
+                            && !hasActiveTransportState
+                            && laneIsSuppressed
+                            && pathCanReplan;
+                        Equal(expected, actual);
+                        if (actual)
+                        {
+                            eligibleStates++;
+                        }
                     }
                 }
             }
@@ -338,19 +348,10 @@ static void VerifyFeeBaselineOwnership()
     Equal(false, PersistentStatePolicy.ShouldRestoreStandFee(1, 100, 100, 100));
 }
 
-static void VerifyDemandMarkerOwnership()
-{
-    Equal(true, PersistentStatePolicy.IsValidDemandMarker(1, false));
-    Equal(false, PersistentStatePolicy.IsValidDemandMarker(0, false));
-    Equal(false, PersistentStatePolicy.IsValidDemandMarker(2, false));
-    Equal(false, PersistentStatePolicy.IsValidDemandMarker(1, true));
-}
-
 static void VerifyPersistentWireOrder()
 {
     TaxiLaneAvailabilityBaseline lane = TaxiLaneAvailabilityBaseline.Create(25);
     TaxiStandFeeBaseline fee = TaxiStandFeeBaseline.Create(100, 250);
-    TaxiStandDemandBaseline demand = TaxiStandDemandBaseline.Create();
 
     TokenWriter laneWriter = new();
     lane.Serialize(laneWriter);
@@ -376,16 +377,6 @@ static void VerifyPersistentWireOrder()
     Equal(fee.BaseFee, feeCopy.BaseFee);
     Equal(fee.LastAppliedFee, feeCopy.LastAppliedFee);
 
-    TokenWriter demandWriter = new();
-    demand.Serialize(demandWriter);
-    EqualTokens(
-        demandWriter.Tokens,
-        new SerializedToken(typeof(byte), (byte)1),
-        new SerializedToken(typeof(bool), false));
-    TaxiStandDemandBaseline demandCopy = default;
-    demandCopy.Deserialize(new TokenReader(demandWriter.Tokens));
-    Equal(demand.SerializedVersion, demandCopy.SerializedVersion);
-    Equal(demand.LastAppliedRequiresVehicles, demandCopy.LastAppliedRequiresVehicles);
 }
 
 static void VerifyUnsupportedVersionRoundTrip()
@@ -423,44 +414,22 @@ static void VerifyUnsupportedVersionRoundTrip()
         feeCopy.BaseFee,
         feeCopy.LastAppliedFee));
 
-    var demand = new TaxiStandDemandBaseline
-    {
-        SerializedVersion = 0,
-        LastAppliedRequiresVehicles = false,
-    };
-    TokenWriter demandWriter = new();
-    demand.Serialize(demandWriter);
-    TaxiStandDemandBaseline demandCopy = default;
-    demandCopy.Deserialize(new TokenReader(demandWriter.Tokens));
-    Equal((byte)0, demandCopy.SerializedVersion);
-    Equal(false, demandCopy.LastAppliedRequiresVehicles);
-    Equal(false, PersistentStatePolicy.IsValidDemandMarker(
-        demandCopy.SerializedVersion,
-        demandCopy.LastAppliedRequiresVehicles));
-
     List<SerializedToken> sequentialTokens = new();
     sequentialTokens.AddRange(laneWriter.Tokens);
     sequentialTokens.AddRange(feeWriter.Tokens);
-    sequentialTokens.AddRange(demandWriter.Tokens);
     TokenReader sequentialReader = new(sequentialTokens);
 
     TaxiLaneAvailabilityBaseline sequentialLane = default;
     sequentialLane.Deserialize(sequentialReader);
     Equal(2, sequentialReader.Position);
-    Equal(5, sequentialReader.Remaining);
+    Equal(3, sequentialReader.Remaining);
 
     TaxiStandFeeBaseline sequentialFee = default;
     sequentialFee.Deserialize(sequentialReader);
     Equal(5, sequentialReader.Position);
-    Equal(2, sequentialReader.Remaining);
-
-    TaxiStandDemandBaseline sequentialDemand = default;
-    sequentialDemand.Deserialize(sequentialReader);
-    Equal(7, sequentialReader.Position);
     Equal(0, sequentialReader.Remaining);
     Equal((byte)2, sequentialLane.SerializedVersion);
     Equal(byte.MaxValue, sequentialFee.SerializedVersion);
-    Equal((byte)0, sequentialDemand.SerializedVersion);
 }
 
 static void VerifyTruncatedComponentReads()
@@ -492,17 +461,6 @@ static void VerifyTruncatedComponentReads()
     Equal((ushort)90, fee.BaseFee);
     Equal((ushort)200, fee.LastAppliedFee);
 
-    var demand = new TaxiStandDemandBaseline
-    {
-        SerializedVersion = 2,
-        LastAppliedRequiresVehicles = true,
-    };
-    Throws<InvalidDataException>(() => demand.Deserialize(new TokenReader(new[]
-    {
-        new SerializedToken(typeof(byte), (byte)1),
-    })));
-    Equal((byte)2, demand.SerializedVersion);
-    Equal(true, demand.LastAppliedRequiresVehicles);
 }
 
 static void EqualTokens(
@@ -1359,82 +1317,298 @@ static void VerifyCitizenWorldAndTickSafety()
     Equal(long.MaxValue, saturated.NextState.DeadlineTick);
 }
 
-static void VerifySupplyLimitBoundaries()
+static void VerifyAdmissionLimitBoundaries()
 {
-    Equal(false, TaxiStandSupplyPolicy.IsSupportedLimit(int.MinValue));
-    Equal(false, TaxiStandSupplyPolicy.IsSupportedLimit(0));
-    Equal(true, TaxiStandSupplyPolicy.IsSupportedLimit(1));
-    Equal(true, TaxiStandSupplyPolicy.IsSupportedLimit(20));
-    Equal(false, TaxiStandSupplyPolicy.IsSupportedLimit(21));
-    Equal(false, TaxiStandSupplyPolicy.IsSupportedLimit(int.MaxValue));
+    Equal(false, TaxiStandAdmissionPolicy.IsSupportedLimit(int.MinValue));
+    Equal(false, TaxiStandAdmissionPolicy.IsSupportedLimit(0));
+    Equal(true, TaxiStandAdmissionPolicy.IsSupportedLimit(1));
+    Equal(true, TaxiStandAdmissionPolicy.IsSupportedLimit(20));
+    Equal(false, TaxiStandAdmissionPolicy.IsSupportedLimit(21));
+    Equal(false, TaxiStandAdmissionPolicy.IsSupportedLimit(int.MaxValue));
+    Equal(8, TaxiStandAdmissionPolicy.MaximumConsecutiveDeferrals);
 }
 
-static void VerifySupplyLimitBoundary()
+static void VerifyAdmissionDispatcherOpportunities()
 {
-    TaxiStandSupplyDecision decision = TaxiStandSupplyPolicy.Evaluate(
-        SupplyObservation(limit: 4, routeVehicles: 3, dispatchedRequests: 1));
-    Equal(true, decision.ClearRequireVehicles);
-    Equal(true, decision.HasValidObservation);
-    Equal(4, decision.ObservedManagedTaxis);
-    Equal(TaxiStandSupplyDecisionReason.AtOrAboveLimit, decision.Reason);
-}
-
-static void VerifySupplyBelowLimit()
-{
-    TaxiStandSupplyDecision decision = TaxiStandSupplyPolicy.Evaluate(
-        SupplyObservation(limit: 4, routeVehicles: 2, dispatchedRequests: 1));
-    Equal(false, decision.ClearRequireVehicles);
-    Equal(3, decision.ObservedManagedTaxis);
-    Equal(TaxiStandSupplyDecisionReason.BelowLimit, decision.Reason);
-}
-
-static void VerifySupplyOwnershipGuards()
-{
-    TaxiStandSupplyDecision disabled = TaxiStandSupplyPolicy.Evaluate(
-        SupplyObservation(limit: 4, routeVehicles: 10, dispatchedRequests: 10) with
+    for (uint currentGroup = 0; currentGroup <= TaxiStandAdmissionPolicy.DispatcherGroupMask; currentGroup++)
+    {
+        uint expectedNext = (currentGroup + 4u) & 0xFu;
+        for (uint subFrame = 0; subFrame < 16u; subFrame++)
         {
-            FeatureEnabled = false,
-        });
-    Equal(false, disabled.ClearRequireVehicles);
-    Equal(true, disabled.HasValidObservation);
-    Equal(20, disabled.ObservedManagedTaxis);
-    Equal(TaxiStandSupplyDecisionReason.FeatureDisabled, disabled.Reason);
+            uint frame = (currentGroup << 4) + subFrame;
+            Equal(currentGroup, TaxiStandAdmissionPolicy.GetCurrentDispatcherGroup(frame));
+            Equal(expectedNext, TaxiStandAdmissionPolicy.GetNextDispatcherOpportunityGroup(frame));
 
-    TaxiStandSupplyDecision noDemand = TaxiStandSupplyPolicy.Evaluate(
-        SupplyObservation(limit: 4, routeVehicles: 10, dispatchedRequests: 10) with
+            for (uint requestGroup = 0; requestGroup <= 0xFu; requestGroup++)
+            {
+                Equal(
+                    requestGroup == expectedNext,
+                    TaxiStandAdmissionPolicy.IsMatchingDispatcherOpportunity(
+                        frame,
+                        requestGroup));
+            }
+
+            Equal(
+                false,
+                TaxiStandAdmissionPolicy.IsMatchingDispatcherOpportunity(frame, 16u));
+            Equal(
+                false,
+                TaxiStandAdmissionPolicy.IsMatchingDispatcherOpportunity(frame, uint.MaxValue));
+        }
+    }
+
+    Equal(
+        TaxiStandAdmissionPolicy.GetNextDispatcherOpportunityGroup(0u),
+        TaxiStandAdmissionPolicy.GetNextDispatcherOpportunityGroup(256u));
+}
+
+static void VerifyAdmissionWarmupCycle()
+{
+    int remaining = TaxiStandAdmissionPolicy.InitialWarmupDispatcherOpportunities;
+    Equal(TaxiStandAdmissionPolicy.DispatcherGroupCount, remaining);
+    for (int opportunity = 0;
+         opportunity < TaxiStandAdmissionPolicy.DispatcherGroupCount;
+         opportunity++)
+    {
+        Equal(true, remaining > 0);
+        remaining = TaxiStandAdmissionPolicy.ConsumeWarmupOpportunity(remaining);
+        Equal(TaxiStandAdmissionPolicy.DispatcherGroupCount - opportunity - 1, remaining);
+    }
+
+    Equal(0, TaxiStandAdmissionPolicy.ConsumeWarmupOpportunity(remaining));
+    Equal(0, TaxiStandAdmissionPolicy.ConsumeWarmupOpportunity(int.MinValue));
+    Equal(
+        TaxiStandAdmissionPolicy.DispatcherGroupCount - 1,
+        TaxiStandAdmissionPolicy.ConsumeWarmupOpportunity(int.MaxValue));
+}
+
+static void VerifyAdmissionStandSupportTruthTable()
+{
+    int supported = 0;
+    foreach (bool active in new[] { false, true })
+    {
+        foreach (bool allowsEntry in new[] { false, true })
         {
-            RequiresVehicles = false,
-        });
-    Equal(false, noDemand.ClearRequireVehicles);
-    Equal(20, noDemand.ObservedManagedTaxis);
-    Equal(TaxiStandSupplyDecisionReason.DemandNotRequested, noDemand.Reason);
+            foreach (bool taxi in new[] { false, true })
+            {
+                foreach (bool passenger in new[] { false, true })
+                {
+                    bool actual = TaxiStandAdmissionPolicy.IsSupportedActiveStand(
+                        active,
+                        allowsEntry,
+                        taxi,
+                        passenger);
+                    bool expected = active && allowsEntry && taxi && passenger;
+                    Equal(expected, actual);
+                    if (actual)
+                    {
+                        supported++;
+                    }
+                }
+            }
+        }
+    }
+
+    Equal(1, supported);
 }
 
-static void VerifySupplyInvalidEvidence()
+static void VerifyAdmissionGuardTruthTable()
 {
-    TaxiStandSupplyDecision invalidLimit = TaxiStandSupplyPolicy.Evaluate(
-        SupplyObservation(limit: int.MaxValue, routeVehicles: 10, dispatchedRequests: 10));
-    Equal(false, invalidLimit.ClearRequireVehicles);
-    Equal(true, invalidLimit.HasValidObservation);
-    Equal(20, invalidLimit.ObservedManagedTaxis);
-    Equal(TaxiStandSupplyDecisionReason.InvalidLimit, invalidLimit.Reason);
+    int holds = 0;
+    foreach (bool enabled in new[] { false, true })
+    {
+        foreach (int limit in new[] { 0, 4 })
+        {
+            foreach (int managed in new[] { 3, 4 })
+            {
+                foreach (bool opportunity in new[] { false, true })
+                {
+                    foreach (bool pristine in new[] { false, true })
+                    {
+                        TaxiStandAdmissionDecision decision =
+                            TaxiStandAdmissionPolicy.Evaluate(AdmissionObservation(
+                                enabled: enabled,
+                                limit: limit,
+                                managed: managed,
+                                opportunity: opportunity,
+                                pristine: pristine));
 
-    TaxiStandSupplyDecision negativeCount = TaxiStandSupplyPolicy.Evaluate(
-        SupplyObservation(limit: 4, routeVehicles: -1, dispatchedRequests: 10));
-    Equal(false, negativeCount.ClearRequireVehicles);
-    Equal(false, negativeCount.HasValidObservation);
-    Equal(TaxiStandSupplyDecisionReason.InvalidObservation, negativeCount.Reason);
+                        TaxiStandAdmissionAction expected = !enabled
+                            || !TaxiStandAdmissionPolicy.IsSupportedLimit(limit)
+                            || managed < limit
+                                ? TaxiStandAdmissionAction.Reset
+                                : !opportunity || !pristine
+                                    ? TaxiStandAdmissionAction.Preserve
+                                    : TaxiStandAdmissionAction.Hold;
+                        Equal(expected, decision.Action);
+                        if (decision.Action == TaxiStandAdmissionAction.Hold)
+                        {
+                            holds++;
+                            Equal(1, decision.NextConsecutiveDeferrals);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Equal(1, holds);
 }
 
-static void VerifySupplySaturation()
+static void VerifyAdmissionWatchdogSequence()
 {
-    TaxiStandSupplyDecision decision = TaxiStandSupplyPolicy.Evaluate(
-        SupplyObservation(
-            limit: 20,
-            routeVehicles: int.MaxValue,
-            dispatchedRequests: int.MaxValue));
-    Equal(true, decision.ClearRequireVehicles);
-    Equal(int.MaxValue, decision.ObservedManagedTaxis);
+    int deferrals = 0;
+    for (int opportunity = 1;
+         opportunity <= TaxiStandAdmissionPolicy.MaximumConsecutiveDeferrals;
+         opportunity++)
+    {
+        TaxiStandAdmissionDecision held = TaxiStandAdmissionPolicy.Evaluate(
+            AdmissionObservation(deferrals: deferrals));
+        Equal(TaxiStandAdmissionAction.Hold, held.Action);
+        Equal(opportunity, held.NextConsecutiveDeferrals);
+        deferrals = held.NextConsecutiveDeferrals;
+    }
+
+    TaxiStandAdmissionDecision permit = TaxiStandAdmissionPolicy.Evaluate(
+        AdmissionObservation(deferrals: deferrals));
+    Equal(TaxiStandAdmissionAction.WatchdogPermit, permit.Action);
+    Equal(0, permit.NextConsecutiveDeferrals);
+    Equal(TaxiStandAdmissionDecisionReason.WatchdogThresholdReached, permit.Reason);
+}
+
+static void VerifyAdmissionWatchdogPeriodicity()
+{
+    int deferrals = 0;
+    for (int cycle = 0; cycle < 3; cycle++)
+    {
+        for (int hold = 1;
+             hold <= TaxiStandAdmissionPolicy.MaximumConsecutiveDeferrals;
+             hold++)
+        {
+            TaxiStandAdmissionDecision held = TaxiStandAdmissionPolicy.Evaluate(
+                AdmissionObservation(deferrals: deferrals));
+            Equal(TaxiStandAdmissionAction.Hold, held.Action);
+            Equal(hold, held.NextConsecutiveDeferrals);
+            deferrals = held.NextConsecutiveDeferrals;
+        }
+
+        TaxiStandAdmissionDecision periodicPermit = TaxiStandAdmissionPolicy.Evaluate(
+            AdmissionObservation(deferrals: deferrals));
+        Equal(TaxiStandAdmissionAction.WatchdogPermit, periodicPermit.Action);
+        Equal(0, periodicPermit.NextConsecutiveDeferrals);
+        deferrals = periodicPermit.NextConsecutiveDeferrals;
+    }
+
+    TaxiStandAdmissionDecision reopened = TaxiStandAdmissionPolicy.Evaluate(
+        AdmissionObservation(managed: 3, deferrals: 8));
+    Equal(TaxiStandAdmissionAction.Reset, reopened.Action);
+    Equal(0, reopened.NextConsecutiveDeferrals);
+}
+
+static void VerifyAdmissionRequestChange()
+{
+    TaxiStandAdmissionDecision changed = TaxiStandAdmissionPolicy.Evaluate(
+        AdmissionObservation(sameRequest: false, deferrals: 7));
+    Equal(TaxiStandAdmissionAction.Hold, changed.Action);
+    Equal(1, changed.NextConsecutiveDeferrals);
+
+    TaxiStandAdmissionDecision notYetEligible = TaxiStandAdmissionPolicy.Evaluate(
+        AdmissionObservation(
+            opportunity: false,
+            sameRequest: false,
+            deferrals: 7));
+    Equal(TaxiStandAdmissionAction.Preserve, notYetEligible.Action);
+    Equal(7, notYetEligible.NextConsecutiveDeferrals);
+
+    int deferrals = changed.NextConsecutiveDeferrals;
+    for (int opportunity = 1;
+         opportunity < TaxiStandAdmissionPolicy.MaximumConsecutiveDeferrals;
+         opportunity++)
+    {
+        TaxiStandAdmissionDecision held = TaxiStandAdmissionPolicy.Evaluate(
+            AdmissionObservation(deferrals: deferrals));
+        Equal(TaxiStandAdmissionAction.Hold, held.Action);
+        deferrals = held.NextConsecutiveDeferrals;
+    }
+
+    TaxiStandAdmissionDecision replacementPermit = TaxiStandAdmissionPolicy.Evaluate(
+        AdmissionObservation(deferrals: deferrals));
+    Equal(TaxiStandAdmissionAction.WatchdogPermit, replacementPermit.Action);
+    Equal(0, replacementPermit.NextConsecutiveDeferrals);
+}
+
+static void VerifyAdmissionRequestLifecycleReset()
+{
+    int resetCombinations = 0;
+    foreach (bool hasState in new[] { false, true })
+    {
+        foreach (bool sameRequest in new[] { false, true })
+        {
+            foreach (bool live in new[] { false, true })
+            {
+                foreach (bool dispatched in new[] { false, true })
+                {
+                    foreach (bool pathInfo in new[] { false, true })
+                    {
+                        foreach (bool pathElements in new[] { false, true })
+                        {
+                            bool actual = TaxiStandAdmissionPolicy.ShouldResetTrackedRequest(
+                                hasState,
+                                sameRequest,
+                                live,
+                                dispatched,
+                                pathInfo,
+                                pathElements);
+                            bool expected = hasState
+                                && (!sameRequest
+                                    || !live
+                                    || dispatched
+                                    || pathInfo
+                                    || pathElements);
+                            Equal(expected, actual);
+                            if (actual)
+                            {
+                                resetCombinations++;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Equal(31, resetCombinations);
+
+    TaxiStandAdmissionDecision vanillaCooldownOrOtherBucket =
+        TaxiStandAdmissionPolicy.Evaluate(
+            AdmissionObservation(
+                opportunity: false,
+                deferrals: 8));
+    Equal(TaxiStandAdmissionAction.Preserve, vanillaCooldownOrOtherBucket.Action);
+    Equal(8, vanillaCooldownOrOtherBucket.NextConsecutiveDeferrals);
+}
+
+static void VerifyAdmissionResetDecisions()
+{
+    TaxiStandAdmissionDecision disabled = TaxiStandAdmissionPolicy.Evaluate(
+        AdmissionObservation(enabled: false, deferrals: 8));
+    Equal(TaxiStandAdmissionAction.Reset, disabled.Action);
+    Equal(TaxiStandAdmissionDecisionReason.FeatureDisabled, disabled.Reason);
+
+    TaxiStandAdmissionDecision invalidLimit = TaxiStandAdmissionPolicy.Evaluate(
+        AdmissionObservation(limit: int.MaxValue));
+    Equal(TaxiStandAdmissionAction.Reset, invalidLimit.Action);
+    Equal(TaxiStandAdmissionDecisionReason.InvalidLimit, invalidLimit.Reason);
+
+    TaxiStandAdmissionDecision negativeCount = TaxiStandAdmissionPolicy.Evaluate(
+        AdmissionObservation(managed: -1));
+    Equal(TaxiStandAdmissionAction.Reset, negativeCount.Action);
+    Equal(TaxiStandAdmissionDecisionReason.InvalidObservation, negativeCount.Reason);
+
+    TaxiStandAdmissionDecision badDeferrals = TaxiStandAdmissionPolicy.Evaluate(
+        AdmissionObservation(deferrals: 9));
+    Equal(TaxiStandAdmissionAction.Reset, badDeferrals.Action);
+    Equal(TaxiStandAdmissionDecisionReason.InvalidObservation, badDeferrals.Reason);
 }
 
 static StandRouteOption StandRoute(
@@ -1504,15 +1678,21 @@ static CitizenStandObservation CitizenObservation(long now)
         LastApplyStatus: AssignmentApplyStatus.None);
 }
 
-static TaxiStandSupplyObservation SupplyObservation(
-    int limit,
-    int routeVehicles,
-    int dispatchedRequests)
+static TaxiStandAdmissionObservation AdmissionObservation(
+    bool enabled = true,
+    int limit = 4,
+    int managed = 4,
+    bool opportunity = true,
+    bool pristine = true,
+    bool sameRequest = true,
+    int deferrals = 0)
 {
-    return new TaxiStandSupplyObservation(
-        FeatureEnabled: true,
+    return new TaxiStandAdmissionObservation(
+        FeatureEnabled: enabled,
         MaximumManagedTaxis: limit,
-        RouteVehicleCount: routeVehicles,
-        DispatchedRequestCount: dispatchedRequests,
-        RequiresVehicles: true);
+        ManagedTaxiCount: managed,
+        IsDispatcherOpportunity: opportunity,
+        IsPristineReciprocalStandRequest: pristine,
+        IsSameTrackedRequest: sameRequest,
+        ConsecutiveDeferrals: deferrals);
 }

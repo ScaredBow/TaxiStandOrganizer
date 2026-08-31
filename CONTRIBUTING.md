@@ -15,8 +15,8 @@ The current 0.1 scope is deliberately limited to:
   taxi service request;
 - restoring every lane-availability and stand-fee value changed by the mod;
 - reducing demand at crowded taxi stands through a bounded fare signal; and
-- limiting only new vanilla stand demand through the `RequireVehicles` flag,
-  without mutating active taxis or dispatches; and
+- metering only a pristine vanilla stand request before dispatch through its
+  one-tick cooldown, without mutating active taxis or dispatches; and
 - measuring whether those changes reduce congestion around transport hubs.
 
 The following are outside the 0.1 scope unless a maintainer agrees to a
@@ -104,9 +104,9 @@ Every game-facing change must preserve these invariants:
    verified taxi-boarding transition may be suppressed.
 4. Every persistent mutation has a tested cleanup or recovery path for settings
    changes, stand or road changes, save/load, mod disable, and mod unload. An
-   exact prior value may be restored only when ownership is distinguishable;
-   stand-demand cleanup removes its marker without asserting positive demand
-   and leaves recomputation to vanilla.
+   exact prior value may be restored only when ownership is distinguishable.
+   Admission bookkeeping is transient and must be dropped on a world change;
+   it must not reset a vanilla cooldown whose ownership cannot be proven.
 5. Entity handles cached in managed collections are cleared across world and
    city transitions. Serialized state belongs on entities and must be
    versioned.
@@ -114,15 +114,21 @@ Every game-facing change must preserve these invariants:
    appropriate, and component access respects ECS job dependencies.
 7. Unknown, malformed, or version-mismatched data fails safely. It must not
    delete citizens or vehicles, orphan requests, or leave a restoration value
-   silently unrecoverable. The existing lane, fee, and demand v1 wire layouts
+   silently unrecoverable. The existing lane and fee v1 wire layouts
    are frozen permanently; future fields require a new component type.
 8. An unconditional `ResidentFlags.IgnoreTaxi` is not a normal replan tool: it
    can also remove taxi-stand routing. Any emergency fallback needs a bounded,
    tested state transition.
 9. No taxi is deleted, teleported, or despawned to resolve congestion.
-10. Stand supply control may clear only `TaxiStandFlags.RequireVehicles` after
-    validating live vanilla buffers. It must never rewrite taxi targets,
-    routes, dispatch buffers, or request ownership.
+10. Stand admission may write `ServiceRequest.m_Cooldown = 1` only at an
+    eligible stand request's next dispatch bucket, only when cooldown is zero
+    and `SkipCooldown` is absent. It must preserve vanilla backoff and never
+    rewrite taxi targets, routes, dispatch buffers, request ownership, or
+    active paths. Eight consecutive saturated deferrals must be followed by
+    an observable ninth-opportunity permit and a budget reset so a continuously
+    pristine eligible request is retried periodically; replacement, death,
+    dispatch, or path ownership also resets only transient state. A full 16-update warm-up after
+    preload, not-ready recovery, or feature enable must make no cooldown writes.
 11. An asynchronous command executor must recheck both policy phase and
     operation token in the same transaction that mutates citizen or path state.
 12. A possibly applied but unacknowledged commit or handoff, feature disable,
@@ -133,10 +139,10 @@ Every game-facing change must preserve these invariants:
 Ordering-sensitive changes must verify the actual target build. The intended
 handoff is that curb graph suppression follows vanilla taxi availability,
 empty-request cancellation runs after resident processing but before
-`RideNeederSystem` consumes the marker, and stand supply shaping has one
-ordering edge after `TaxiStandSystem`. Do not constrain it relative to
-`TaxiDispatchSystem` or reorder vanilla systems until the exact target-build
-lifecycle is proven.
+`RideNeederSystem` consumes the marker, and stand admission has one ordering
+edge immediately before `TaxiDispatchSystem`. It must not reorder vanilla
+systems or write at a non-matching request bucket; the exact target-build
+lifecycle remains a release gate.
 
 ## Tests
 

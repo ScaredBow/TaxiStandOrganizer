@@ -49,7 +49,7 @@ public sealed class Mod : IMod
             SystemUpdatePhase.GameSimulation);
         updateSystem.UpdateAfter<PendingCurbRideCancellationSystem, ResidentAISystem>(
             SystemUpdatePhase.GameSimulation);
-        updateSystem.UpdateAfter<TaxiStandSupplyCapSystem, TaxiStandSystem>(
+        updateSystem.UpdateBefore<TaxiStandDispatchAdmissionSystem, TaxiDispatchSystem>(
             SystemUpdatePhase.GameSimulation);
         updateSystem.UpdateAfter<TaxiStandQueuePressureSystem, TaxiStandSystem>(
             SystemUpdatePhase.GameSimulation);
@@ -62,7 +62,6 @@ public sealed class Mod : IMod
         Log.Info($"Disposing {Name}");
 
         TryRestoreCurbState();
-        TryReleaseStandDemandOwnership();
         TryRestoreStandFees();
 
         if (Settings is not null)
@@ -100,19 +99,6 @@ public sealed class Mod : IMod
             // This is deliberately separate from curb restoration so one
             // malformed/stale entity cannot prevent the other cleanup path.
             Log.Warn(exception, "Could not restore every taxi-stand fee during unload.");
-        }
-    }
-
-    private static void TryReleaseStandDemandOwnership()
-    {
-        try
-        {
-            World? world = World.DefaultGameObjectInjectionWorld;
-            world?.GetExistingSystemManaged<TaxiStandSupplyCapSystem>()?.ReleaseAllDemandOwnership();
-        }
-        catch (System.Exception exception)
-        {
-            Log.Warn(exception, "Could not release every taxi-stand demand marker during unload.");
         }
     }
 

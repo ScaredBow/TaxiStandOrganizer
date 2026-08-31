@@ -18,10 +18,10 @@ This project distinguishes **source publication** from a **playable mod release*
 - Review the diff for generated output, game assemblies, save files, logs, local paths, tokens, and credentials. None belong in the repository or release archive.
 - Ensure every persistent mutation has a tested cleanup or recovery path.
   Restore an exact prior value only when ownership is distinguishable; the
-  stand-demand experiment must remove its marker without asserting positive
-  demand and leave recomputation to vanilla.
+  admission controller must not reset a cooldown it cannot prove it owns;
+  vanilla consumes any residual one-tick cooldown at the next request bucket.
 - Require review for any change to ECS ordering, request assignment, path transitions, or serialized components.
-- Treat the existing lane, fee, and demand v1 wire sequences as permanent contracts. Add a new component type for future persistent fields; never extend, reorder, or reinterpret the current payloads.
+- Treat the existing lane and fee v1 wire sequences as permanent contracts. Add a new component type for future persistent fields; never extend, reorder, or reinterpret the current payloads. Admission deferral state must remain transient unless a separately reviewed persistence contract is introduced.
 
 ## 3. Build with the official toolchain
 
@@ -40,8 +40,8 @@ Complete every applicable row in [TESTING.md](TESTING.md) on disposable save cop
 - inside, outside, boundary-crossing, and overlapping catchments;
 - empty versus already-assigned taxi requests;
 - queue pressure below, between, and above thresholds;
-- stand-managed taxi counts below, exactly at, and above the supply limit, including end-frame request cleanup;
-- supply-gate disable, existing-dispatch preservation, and passenger-starvation monitoring;
+- logical inbound taxi counts below, exactly at, and above the admission limit at the request's next dispatch bucket;
+- admission disable, existing-dispatch preservation, saved-cooldown warm-up, repeated eight-hold/ninth-permit retries, and passenger-starvation monitoring;
 - 1x, 2x, and 4x simulation speeds;
 - citizen re-planning and taxi U-turn behavior affected by the 1.6.0f1 pathfinding changes;
 - save/reload, city switching, road redraw, stand deletion, immediate disable, and safe removal;
@@ -55,9 +55,10 @@ Any stranded citizen, interrupted assigned trip, unrestored lane/fee value, save
 Before attaching runtime evidence, make sanitized copies with personal paths,
 usernames, tokens, and unrelated private data removed. Keep the entire bundle
 private. Attach the required logs, terminal metrics, performance sample, and
-structured runtime identity, then complete a private copy of
-`evidence/acceptance-matrix.template.json`. Do not change the source template
-from `NotRun`.
+structured runtime identity, then create the pre-bound private results file
+with the `init-matrix` procedure in [RELEASE_EVIDENCE.md](RELEASE_EVIDENCE.md).
+Do not edit the source-controlled definition or template, and do not hand-copy
+scenario IDs into a matrix.
 
 ## 5. Prepare the release candidate
 

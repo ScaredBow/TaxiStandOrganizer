@@ -1,5 +1,6 @@
 using Colossal.Serialization.Entities;
 using Game;
+using Game.Citizens;
 using Game.Common;
 using Game.Creatures;
 using Game.Pathfind;
@@ -38,6 +39,7 @@ public partial class PendingCurbRideCancellationSystem : GameSystemBase
                 ComponentType.ReadWrite<RideNeeder>(),
                 ComponentType.ReadWrite<HumanCurrentLane>(),
                 ComponentType.ReadWrite<PathOwner>(),
+                ComponentType.ReadOnly<Resident>(),
             },
             None = new[]
             {
@@ -86,6 +88,9 @@ public partial class PendingCurbRideCancellationSystem : GameSystemBase
             Entity citizen = citizens[i];
             RideNeeder rideNeeder = EntityManager.GetComponentData<RideNeeder>(citizen);
             bool hasAssignedRequest = rideNeeder.m_RideRequest != Entity.Null;
+            Resident resident = EntityManager.GetComponentData<Resident>(citizen);
+            bool hasActiveTransportState =
+                (resident.m_Flags & (ResidentFlags.InVehicle | ResidentFlags.WaitingTransport)) != 0;
             HumanCurrentLane currentLane = EntityManager.GetComponentData<HumanCurrentLane>(citizen);
             PathOwner pathOwner = EntityManager.GetComponentData<PathOwner>(citizen);
             const CreatureLaneFlags requiredPickupFlags = CreatureLaneFlags.ParkingSpace | CreatureLaneFlags.Taxi;
@@ -101,6 +106,7 @@ public partial class PendingCurbRideCancellationSystem : GameSystemBase
             if (!hasAssignedRequest
                 && laneIsSuppressed
                 && !pathCanReplan
+                && !hasActiveTransportState
                 && setting.DiagnosticLogging
                 && !_hasLoggedBlockedRepath)
             {
@@ -113,6 +119,7 @@ public partial class PendingCurbRideCancellationSystem : GameSystemBase
             if (!TaxiStandPolicy.ShouldCancelPendingCurbRide(
                     enabled,
                     hasAssignedRequest,
+                    hasActiveTransportState,
                     laneIsSuppressed,
                     pathCanReplan))
             {

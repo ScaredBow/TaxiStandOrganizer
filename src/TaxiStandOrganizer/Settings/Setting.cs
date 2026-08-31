@@ -42,11 +42,11 @@ public sealed class Setting : ModSetting
     public bool QueuePressureEnabled { get; set; }
 
     [SettingsUISection(MainSection, PressureGroup)]
-    public bool StandSupplyLimitEnabled { get; set; }
+    public bool StandAdmissionEnabled { get; set; }
 
     [SettingsUISlider(
-        min = TaxiStandSupplyPolicy.MinimumManagedTaxiLimit,
-        max = TaxiStandSupplyPolicy.MaximumManagedTaxiLimit,
+        min = TaxiStandAdmissionPolicy.MinimumManagedTaxiLimit,
+        max = TaxiStandAdmissionPolicy.MaximumManagedTaxiLimit,
         step = 1,
         scalarMultiplier = 1,
         unit = Unit.kInteger)]
@@ -94,7 +94,7 @@ public sealed class Setting : ModSetting
         // passenger response, and terminal behavior pass the official-
         // toolchain and copied-save acceptance gates.
         QueuePressureEnabled = false;
-        StandSupplyLimitEnabled = false;
+        StandAdmissionEnabled = false;
         MaximumManagedTaxisPerStand = 4;
         SoftQueueLimit = 12;
         HardQueueLimit = 30;

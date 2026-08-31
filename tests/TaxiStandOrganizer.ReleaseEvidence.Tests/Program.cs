@@ -25,6 +25,9 @@ var tests = new (string Name, Action Body)[]
     ("attachments reject private paths and access tokens", AttachRejectsPrivatePathsAndTokens),
     ("structured JSON reads enforce size limits", StructuredJsonRejectsOversizedInput),
     ("the source-controlled matrix is stable and initially NotRun", MatrixTemplateIsStableAndIncomplete),
+    ("matrix initialization binds an exact verified candidate", MatrixInitializationBindsCandidate),
+    ("matrix initialization refuses mismatched or existing outputs", MatrixInitializationRejectsMismatchedOrExistingOutput),
+    ("matrix initialization rejects bundle and path boundary violations", MatrixInitializationRejectsBundleAndPathViolations),
     ("gate blocks the source-controlled NotRun matrix", GateBlocksIncompleteMatrix),
     ("gate rejects structural build evidence cited as runtime evidence", GateRejectsStructuralEvidenceAsRuntime),
     ("gate rejects a mismatched runtime identity", GateRejectsRuntimeIdentityMismatch),
@@ -488,6 +491,173 @@ static void MatrixTemplateIsStableAndIncomplete()
                 testingGuide.IndexOf($"| {scenario.Id} |", StringComparison.Ordinal)
                     == testingGuide.LastIndexOf($"| {scenario.Id} |", StringComparison.Ordinal)),
         "TESTING.md must list every stable scenario ID once in definition order.");
+}
+
+static void MatrixInitializationBindsCandidate()
+{
+    using var workspace = new TestWorkspace();
+    EvidenceManifest manifest = workspace.Capture();
+    var definitionPath = Path.Combine(
+        workspace.RepositoryPath,
+        "evidence",
+        "acceptance-matrix.definition.json");
+    var outputPath = Path.Combine(workspace.RootPath, "private-not-run-matrix.json");
+    MatrixResults initialized = new MatrixInitializationService().Initialize(
+        workspace.BundlePath,
+        definitionPath,
+        outputPath);
+
+    MatrixDefinition definition = JsonFiles.Read<MatrixDefinition>(definitionPath);
+    MatrixResults persisted = JsonFiles.Read<MatrixResults>(outputPath);
+    Assert.Equal(1, persisted.SchemaVersion);
+    Assert.Equal(manifest.Source.BeforeBuild.Commit, persisted.Candidate.Commit);
+    Assert.Equal(manifest.ArtifactSetSha256, persisted.Candidate.ArtifactSetSha256);
+    Assert.Equal(manifest.Project.TargetGameBuild, persisted.Candidate.GameBuild);
+    Assert.Equal(manifest.Toolchain.OperatorAttestedVersion, persisted.Candidate.ToolchainVersion);
+    Assert.Equal(string.Empty, persisted.Tester);
+    Assert.Equal(string.Empty, persisted.TestedUtc);
+    Assert.Equal(string.Empty, persisted.SaveCopyId);
+    Assert.SequenceEqual(definition.Scenarios.Select(scenario => scenario.Id), persisted.Results.Select(result => result.Id));
+    Assert.Equal(definition.Scenarios.Count, persisted.Results.Select(result => result.Id).Distinct(StringComparer.Ordinal).Count());
+    foreach ((MatrixScenarioDefinition scenario, MatrixScenarioResult result) in definition.Scenarios.Zip(persisted.Results))
+    {
+        Assert.Equal("NotRun", result.Status);
+        Assert.SequenceEqual(scenario.RequiredVariants, result.Variants);
+        Assert.Equal(0, result.EvidenceIds.Count);
+        Assert.Equal(string.Empty, result.Notes);
+    }
+
+    Assert.Equal(initialized.Candidate.Commit, persisted.Candidate.Commit);
+    new VerifyService().Verify(workspace.BundlePath);
+
+    var cliOutput = Path.Combine(workspace.RootPath, "private-not-run-matrix-cli.json");
+    var command = CaptureConsole(() => ProgramEntry.Run(
+    [
+        "init-matrix",
+        "--bundle",
+        workspace.BundlePath,
+        "--definition",
+        definitionPath,
+        "--output",
+        cliOutput,
+    ]));
+    Assert.Equal(0, command.ExitCode);
+    Assert.Equal("initialized_not_run_matrix", command.StandardOutput.Trim());
+    Assert.Equal(string.Empty, command.StandardError.Trim());
+    Assert.True(File.Exists(cliOutput), "The CLI should create the requested private matrix skeleton.");
+}
+
+static void MatrixInitializationRejectsMismatchedOrExistingOutput()
+{
+    using var workspace = new TestWorkspace();
+    workspace.Capture();
+    var definitionPath = Path.Combine(
+        workspace.RepositoryPath,
+        "evidence",
+        "acceptance-matrix.definition.json");
+    var changedDefinition = Path.Combine(workspace.RootPath, "changed-definition.json");
+    File.Copy(definitionPath, changedDefinition);
+    File.AppendAllText(changedDefinition, Environment.NewLine);
+    var mismatchOutput = Path.Combine(workspace.RootPath, "mismatch-output.json");
+    var mismatch = Assert.Throws<EvidenceException>(() =>
+        new MatrixInitializationService().Initialize(
+            workspace.BundlePath,
+            changedDefinition,
+            mismatchOutput));
+    Assert.Contains("does not match", mismatch.Message);
+    Assert.False(File.Exists(mismatchOutput), "A mismatched definition must not create output.");
+
+    var existingOutput = Path.Combine(workspace.RootPath, "existing-output.json");
+    File.WriteAllText(existingOutput, "do not overwrite");
+    var existing = Assert.Throws<EvidenceException>(() =>
+        new MatrixInitializationService().Initialize(
+            workspace.BundlePath,
+            definitionPath,
+            existingOutput));
+    Assert.Contains("already exists", existing.Message);
+    Assert.Equal("do not overwrite", File.ReadAllText(existingOutput));
+
+    using var invalidWorkspace = new TestWorkspace();
+    var invalidDefinitionPath = Path.Combine(
+        invalidWorkspace.RepositoryPath,
+        "evidence",
+        "acceptance-matrix.definition.json");
+    MatrixDefinition invalidDefinition = JsonFiles.Read<MatrixDefinition>(invalidDefinitionPath);
+    invalidDefinition.Scenarios[1].Id = invalidDefinition.Scenarios[0].Id;
+    JsonFiles.Write(invalidDefinitionPath, invalidDefinition);
+    invalidWorkspace.Git("add", "evidence/acceptance-matrix.definition.json");
+    invalidWorkspace.Git("commit", "-m", "invalid matrix fixture");
+    invalidWorkspace.Capture();
+    var invalidOutput = Path.Combine(invalidWorkspace.RootPath, "invalid-definition-output.json");
+    var invalid = Assert.Throws<EvidenceException>(() =>
+        new MatrixInitializationService().Initialize(
+            invalidWorkspace.BundlePath,
+            invalidDefinitionPath,
+            invalidOutput));
+    Assert.Contains("exact 31 ordered scenarios", invalid.Message);
+    Assert.False(File.Exists(invalidOutput), "An internally inconsistent definition must not create output.");
+}
+
+static void MatrixInitializationRejectsBundleAndPathViolations()
+{
+    using (var workspace = new TestWorkspace())
+    {
+        EvidenceManifest manifest = workspace.Capture();
+        var definitionPath = Path.Combine(
+            workspace.RepositoryPath,
+            "evidence",
+            "acceptance-matrix.definition.json");
+        var artifact = manifest.Files.Single(file => file.Role == "CandidateArtifact");
+        File.AppendAllText(EvidenceBundle.ResolveBundlePath(workspace.BundlePath, artifact.Path), "tampered");
+        var outputPath = Path.Combine(workspace.RootPath, "tampered-bundle-output.json");
+        Assert.Throws<EvidenceException>(() =>
+            new MatrixInitializationService().Initialize(
+                workspace.BundlePath,
+                definitionPath,
+                outputPath));
+        Assert.False(File.Exists(outputPath), "An invalid bundle must not create matrix output.");
+    }
+
+    using (var workspace = new TestWorkspace())
+    {
+        workspace.Capture();
+        var definitionPath = Path.Combine(
+            workspace.RepositoryPath,
+            "evidence",
+            "acceptance-matrix.definition.json");
+        var insideBundle = Path.Combine(workspace.BundlePath, "private-matrix.json");
+        var inside = Assert.Throws<EvidenceException>(() =>
+            new MatrixInitializationService().Initialize(
+                workspace.BundlePath,
+                definitionPath,
+                insideBundle));
+        Assert.Contains("outside the evidence bundle", inside.Message);
+        Assert.False(File.Exists(insideBundle), "The evidence bundle must remain unchanged.");
+
+        if (!OperatingSystem.IsWindows())
+        {
+            var privateDirectory = Path.Combine(workspace.RootPath, "private-directory");
+            Directory.CreateDirectory(privateDirectory);
+            var linkedDirectory = Path.Combine(workspace.RootPath, "linked-directory");
+            try
+            {
+                Directory.CreateSymbolicLink(linkedDirectory, privateDirectory);
+                var linkedOutput = Path.Combine(linkedDirectory, "matrix.json");
+                var linked = Assert.Throws<EvidenceException>(() =>
+                    new MatrixInitializationService().Initialize(
+                        workspace.BundlePath,
+                        definitionPath,
+                        linkedOutput));
+                Assert.Contains("symbolic links", linked.Message);
+                Assert.False(File.Exists(linkedOutput), "A linked output path must not be written.");
+            }
+            catch (Exception exception) when (exception is IOException
+                                              or UnauthorizedAccessException
+                                              or PlatformNotSupportedException)
+            {
+            }
+        }
+    }
 }
 
 static void GateBlocksIncompleteMatrix()

@@ -52,11 +52,4 @@ public static class PersistentStatePolicy
             && currentFee != baseFee;
     }
 
-    public static bool IsValidDemandMarker(
-        byte serializedVersion,
-        bool lastAppliedRequiresVehicles)
-    {
-        return IsSupportedVersion(serializedVersion)
-            && !lastAppliedRequiresVehicles;
-    }
 }

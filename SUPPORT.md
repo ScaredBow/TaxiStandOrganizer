@@ -79,14 +79,15 @@ The 0.1 prototype:
 - applies catchments to whole parking lanes, so a long lane touching the radius
   is protected along its full length;
 - uses geometric distance rather than verified pedestrian reachability;
-- shapes stand demand with a fare signal and can experimentally clear the
-  vanilla stand-demand flag at a configured logical count,
-  but does not reserve passenger or physical vehicle capacity;
+- shapes stand demand with a fare signal and can experimentally defer a
+  pristine stand request at a configured logical inbound count, but does not
+  reserve passenger or physical vehicle capacity;
 - does not create off-street taxi holding areas, meter an approach lane, or
   redirect inbound vehicles; and
 - can conflict with mods that replace resident/taxi pathfinding, write
-  `ParkingLane.m_TaxiAvailability`, or continuously change
-  `TaxiStand.m_StartingFee`, or `TaxiStandFlags.RequireVehicles`.
+  `ParkingLane.m_TaxiAvailability`, continuously change
+  `TaxiStand.m_StartingFee`, or control taxi-stand requests or service-request
+  cooldowns.
 
 These are design boundaries, not promises for immediate implementation.
 

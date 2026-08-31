@@ -112,6 +112,16 @@ def check_csharp_sources() -> None:
                 fail(f"Disposable local '{variable}' is passed by ref in {path.relative_to(ROOT)}.")
 
     mod_text = (SOURCE_ROOT / "Mod.cs").read_text(encoding="utf-8")
+    obsolete_admission_fragments = {
+        "TaxiStandSupplyCapSystem": "obsolete RequireVehicles supply-cap system",
+        "TaxiStandDemandBaseline": "obsolete stand-demand persistence marker",
+        "TaxiStandSupplyPolicy": "obsolete RequireVehicles supply policy",
+        "StandSupplyLimitEnabled": "obsolete supply-limit setting",
+    }
+    for fragment, description in obsolete_admission_fragments.items():
+        if fragment in combined:
+            fail(f"Found {description}: {fragment}")
+
     pending_registrations = re.findall(
         r"Update(?:After|Before)<PendingCurbRideCancellationSystem\s*,\s*([^>]+)>",
         mod_text,
@@ -120,6 +130,19 @@ def check_csharp_sources() -> None:
         fail("PendingCurbRideCancellationSystem must be registered exactly once after ResidentAISystem.")
     if "UpdateAfter<PendingCurbRideCancellationSystem, ResidentAISystem>" not in mod_text:
         fail("PendingCurbRideCancellationSystem must remain on the post-ResidentAI side of the handoff.")
+
+    pending_text = (
+        SOURCE_ROOT / "Systems" / "PendingCurbRideCancellationSystem.cs"
+    ).read_text(encoding="utf-8")
+    pending_safety_fragments = {
+        "ComponentType.ReadOnly<Resident>()": "read-only Resident ownership guard",
+        "ResidentFlags.InVehicle | ResidentFlags.WaitingTransport":
+            "active vanilla transport-state guard",
+        "rideNeeder.m_RideRequest != Entity.Null": "strict null-request boundary",
+    }
+    for fragment, description in pending_safety_fragments.items():
+        if fragment not in pending_text:
+            fail(f"Pending curb interception lost its {description}: {fragment}")
 
     curb_registrations = re.findall(
         r"Update(?:After|Before)<CurbsidePickupSuppressionSystem\s*,\s*([^>]+)>",
@@ -130,8 +153,121 @@ def check_csharp_sources() -> None:
     if "UpdateBefore<CurbsidePickupSuppressionSystem, ResidentAISystem>" not in mod_text:
         fail("CurbsidePickupSuppressionSystem must remain on the pre-ResidentAI side of the handoff.")
 
+    admission_registrations = re.findall(
+        r"Update(?:After|Before)<TaxiStandDispatchAdmissionSystem\s*,\s*([^>]+)>",
+        mod_text,
+    )
+    if admission_registrations != ["TaxiDispatchSystem"]:
+        fail("TaxiStandDispatchAdmissionSystem must be registered exactly once before TaxiDispatchSystem.")
+    if "UpdateBefore<TaxiStandDispatchAdmissionSystem, TaxiDispatchSystem>" not in mod_text:
+        fail("Taxi stand admission must use imperative pre-TaxiDispatchSystem registration.")
+
+    admission_text = (
+        SOURCE_ROOT / "Systems" / "TaxiStandDispatchAdmissionSystem.cs"
+    ).read_text(encoding="utf-8")
+    admission_policy_text = (
+        SOURCE_ROOT / "Policy" / "TaxiStandAdmissionPolicy.cs"
+    ).read_text(encoding="utf-8")
+    if re.search(r"\boverride\s+(?:int|System\.Int32)\s+GetUpdateOffset\s*\(", admission_text):
+        fail("TaxiStandDispatchAdmissionSystem must inherit TaxiDispatchSystem's resolved offset.")
+    if re.search(r"\[(?:UpdateBefore|UpdateAfter)", admission_text):
+        fail("Taxi stand admission ordering attributes are inert; retain imperative registration only.")
+    admission_contracts = {
+        "public override int GetUpdateInterval(SystemUpdatePhase phase)":
+            "explicit dispatcher interval override",
+        "return 16;": "TaxiDispatchSystem interval",
+        "TaxiStandAdmissionPolicy.InitialWarmupDispatcherOpportunities":
+            "full dispatcher-cycle warm-up",
+        "TaxiStandAdmissionPolicy.ConsumeWarmupOpportunity(":
+            "warm-up opportunity consumption",
+        "ComponentType.ReadOnly<Game.Routes.TransportStop>()":
+            "route-stop stand qualification",
+        "StopFlags.Active": "active-stop guard",
+        "StopFlags.AllowEnter": "allow-entry stop guard",
+        "ComponentType.ReadOnly<PrefabRef>()": "stand prefab qualification",
+        "EntityManager.HasComponent<TransportStopData>(prefab)":
+            "transport-stop prefab-data guard",
+        "stopData.m_TransportType == TransportType.Taxi":
+            "taxi transport-type guard",
+        "stopData.m_PassengerTransport": "passenger-transport guard",
+        "ComponentType.ReadOnly<BoardingVehicle>()":
+            "source-supported boarding-vehicle view",
+        "CountLiveBoardingVehicle(": "deduplicated boarding-vehicle count",
+        "TaxiFlags.Boarding": "boarding taxi state guard",
+        "stand.m_TaxiRequest": "exact stand request pointer",
+        "taxiRequest.m_Type != TaxiRequestType.Stand": "stand-request type guard",
+        "taxiRequest.m_Seeker != standEntity": "reciprocal stand seeker guard",
+        "EntityManager.HasComponent<Dispatched>(requestEntity)":
+            "dispatched-request exclusion",
+        "EntityManager.HasComponent<PathInformation>(requestEntity)":
+            "in-flight path exclusion",
+        "EntityManager.HasBuffer<PathElement>(requestEntity)":
+            "owned path-buffer exclusion",
+        "TaxiStandAdmissionPolicy.IsMatchingDispatcherOpportunity(":
+            "next dispatcher-bucket guard",
+        "serviceRequest.m_Cooldown == 0": "zero-cooldown prerequisite",
+        "ServiceRequestFlags.SkipCooldown": "vanilla skip-cooldown exclusion",
+        "TaxiStandAdmissionPolicy.ShouldResetTrackedRequest(":
+            "per-request lifecycle reset",
+        "serviceDispatches[0].m_Request == request":
+            "reciprocal dispatched handler ownership",
+        "serviceRequest.m_Cooldown =": "single authorized request mutation",
+        "EntityManager.SetComponentData(requestEntity, serviceRequest);":
+            "request-only write target",
+        "watchdog_bypasses=": "structured watchdog bypass diagnostic",
+        "unchecked((int)(frameIndex - _nextDiagnosticFrame)) >= 0":
+            "uint-wrap-safe diagnostic deadline",
+    }
+    for fragment, description in admission_contracts.items():
+        if fragment not in admission_text:
+            fail(f"Taxi stand admission lost its {description}: {fragment}")
+
+    if admission_text.count("EntityManager.SetComponentData(") != 1:
+        fail("Taxi stand admission must perform exactly one request-only SetComponentData call.")
+    forbidden_admission_writes = (
+        "EntityManager.AddComponent",
+        "EntityManager.RemoveComponent",
+        "EntityManager.SetBuffer",
+        "EntityManager.GetBuffer<Target>",
+        "EntityManager.GetBuffer<PathElement>",
+        "EntityManager.SetComponentData(standEntity",
+        "EntityManager.SetComponentData(vehicle",
+        "EntityManager.SetComponentData(handler",
+    )
+    for fragment in forbidden_admission_writes:
+        if fragment in admission_text:
+            fail(f"Taxi stand admission contains a forbidden vehicle/route/stand write: {fragment}")
+
+    member_assignments = re.findall(
+        r"\b[A-Za-z_]\w*\.m_[A-Za-z_]\w*\s*=(?!=)",
+        admission_text,
+    )
+    if member_assignments != ["serviceRequest.m_Cooldown ="]:
+        fail(
+            "Taxi stand admission may assign only ServiceRequest.m_Cooldown; "
+            f"found {member_assignments}."
+        )
+
+    policy_contracts = {
+        "public const int MaximumConsecutiveDeferrals = 8;":
+            "named eight-opportunity watchdog bound",
+        "public const int DispatcherGroupCount = 16;":
+            "dispatcher group count",
+        "TaxiStandAdmissionAction.WatchdogPermit,\n                NextConsecutiveDeferrals: 0":
+            "periodic watchdog budget reset",
+        "public static bool ShouldResetTrackedRequest(":
+            "pure tracked-request lifecycle policy",
+        "public static bool IsSupportedActiveStand(":
+            "pure supported-stand guard",
+    }
+    for fragment, description in policy_contracts.items():
+        if fragment not in admission_policy_text:
+            fail(f"Taxi stand admission policy lost its {description}: {fragment}")
+    if "WatchdogPermitLatched" in admission_text or "WatchdogPermitLatched" in admission_policy_text:
+        fail("One-shot watchdog latches can starve a surviving failed-dispatch request.")
+
     setting_text = (SOURCE_ROOT / "Settings" / "Setting.cs").read_text(encoding="utf-8")
-    for safe_default in ("QueuePressureEnabled = false;", "StandSupplyLimitEnabled = false;"):
+    for safe_default in ("QueuePressureEnabled = false;", "StandAdmissionEnabled = false;"):
         if safe_default not in setting_text:
             fail(f"Unproven hotspot control must remain opt-in: {safe_default}")
 
@@ -164,7 +300,7 @@ def main() -> int:
         print(f"Game source contract check failed: {error}", file=sys.stderr)
         return 1
 
-    print("Game source contracts passed: official import/language order, net48 shim, and audited API patterns are intact.")
+    print("Game source contracts passed: official import/language order, net48 shim, request ownership, and audited API patterns are intact.")
     return 0
 
 

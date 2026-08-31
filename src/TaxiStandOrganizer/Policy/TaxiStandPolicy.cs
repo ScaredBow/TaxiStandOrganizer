@@ -53,8 +53,8 @@ public static class TaxiStandPolicy
                 MaximumPickupRadiusMeters),
             MaximumManagedTaxisPerStand: Clamp(
                 maximumManagedTaxisPerStand,
-                TaxiStandSupplyPolicy.MinimumManagedTaxiLimit,
-                TaxiStandSupplyPolicy.MaximumManagedTaxiLimit),
+                TaxiStandAdmissionPolicy.MinimumManagedTaxiLimit,
+                TaxiStandAdmissionPolicy.MaximumManagedTaxiLimit),
             SoftQueueLimit: soft,
             HardQueueLimit: hard,
             MaximumCrowdingMarkupPercent: Clamp(
@@ -127,11 +127,13 @@ public static class TaxiStandPolicy
     public static bool ShouldCancelPendingCurbRide(
         bool featureEnabled,
         bool hasAssignedRequest,
+        bool hasActiveTransportState,
         bool laneIsSuppressed,
         bool pathCanReplan)
     {
         return featureEnabled
             && !hasAssignedRequest
+            && !hasActiveTransportState
             && laneIsSuppressed
             && pathCanReplan;
     }

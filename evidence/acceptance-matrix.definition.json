@@ -19,10 +19,10 @@
     },
     {
       "id": "TSO-002",
-      "name": "Citizen inside catchment, request already assigned",
+      "name": "Citizen inside catchment with a vanilla-owned request or active transport handoff",
       "required": true,
-      "requiredVariants": ["default"],
-      "expectedOutcome": "The already-assigned request and taxi continue unchanged through boarding and transport.",
+      "requiredVariants": ["assigned-request", "waiting-transport", "in-vehicle-transition"],
+      "expectedOutcome": "The assigned request, waiting-transport queue, path, and in-vehicle handoff continue unchanged through boarding and transport.",
       "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog"]
     },
     {
@@ -123,18 +123,18 @@
     },
     {
       "id": "TSO-015",
-      "name": "Managed taxi count below configured limit",
+      "name": "Logical inbound count below the configured limit at the stand request's next dispatch bucket",
       "required": true,
       "requiredVariants": ["default"],
-      "expectedOutcome": "Vanilla RequireVehicles demand is left unchanged while the managed taxi count remains below the configured limit.",
+      "expectedOutcome": "The pristine stand request remains eligible for normal vanilla dispatch; the controller writes no cooldown and makes no active-trip mutation.",
       "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog"]
     },
     {
       "id": "TSO-016",
-      "name": "Managed taxi count exactly at or above configured limit",
+      "name": "Logical inbound count exactly at or above the configured limit at the next dispatch bucket",
       "required": true,
       "requiredVariants": ["default"],
-      "expectedOutcome": "Only RequireVehicles is cleared, subsequent excess stand dispatch is suppressed without churn, and existing assigned or active taxi trips are unchanged.",
+      "expectedOutcome": "The controller writes ServiceRequest cooldown 1 only from zero; vanilla skips that bucket, decrements it back to zero, and no taxi, route, path, target, or dispatch buffer is rewritten.",
       "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog", "ModdingLog"]
     },
     {
@@ -147,18 +147,18 @@
     },
     {
       "id": "TSO-018",
-      "name": "Supply experiment disabled while a stand bit is cleared",
+      "name": "Admission gate disabled while a one-tick hold is pending",
       "required": true,
       "requiredVariants": ["default"],
-      "expectedOutcome": "The ownership marker is removed without asserting RequireVehicles, after which vanilla safely recomputes ordinary stand demand.",
+      "expectedOutcome": "The controller stops writing holds immediately, drops only transient bookkeeping, and does not reset a cooldown whose ownership it cannot prove; vanilla clears any residual one-tick cooldown at the request's next bucket.",
       "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog", "ModdingLog"]
     },
     {
       "id": "TSO-019",
-      "name": "Passenger queue grows while stand supply is capped",
+      "name": "Continuous saturation across repeated matching dispatch opportunities",
       "required": true,
       "requiredVariants": ["default"],
-      "expectedOutcome": "The simulation remains live and waiting passengers eventually board or choose another valid route without a starvation loop.",
+      "expectedOutcome": "For a continuously pristine eligible request, exactly eight matching-bucket deferrals occur, the ninth is permitted, the deferral budget resets, and the cycle repeats while saturation remains. Replacement, death, dispatch, or path ownership clears transient state; a vanilla cooldown or other bucket only pauses the budget. This bounds admission-only suppression but does not itself prove passengers are starvation-free.",
       "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog"]
     },
     {
@@ -166,7 +166,7 @@
       "name": "Master switch turned off",
       "required": true,
       "requiredVariants": ["default"],
-      "expectedOutcome": "Guarded fee and curb baselines restore, demand ownership markers are removed without asserting positive demand, and vanilla resumes normal operation.",
+      "expectedOutcome": "Guarded fee and curb baselines restore. The admission controller stops writes and drops only transient bookkeeping without changing active taxis or requests; vanilla resumes normal operation.",
       "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog", "ModdingLog"]
     },
     {
@@ -235,10 +235,10 @@
     },
     {
       "id": "TSO-029",
-      "name": "Custom stand without taxi prefab data",
+      "name": "Custom stand with missing or malformed taxi passenger prefab data",
       "required": true,
       "requiredVariants": ["default"],
-      "expectedOutcome": "The unsupported custom stand is ignored safely without an exception, while supported taxi stops and unrelated transport continue normally.",
+      "expectedOutcome": "Catchment discovery and admission fail open for the unsupported stand without a simulation exception; supported taxi stops and unrelated transport remain stable. This requires runtime proof.",
       "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog"]
     },
     {
@@ -251,10 +251,10 @@
     },
     {
       "id": "TSO-031",
-      "name": "Frozen-shape unsupported-version and malformed-v1 markers",
+      "name": "Frozen-shape unsupported-version and malformed-v1 lane/fee markers plus pending service-request cooldown reload",
       "required": true,
-      "requiredVariants": ["lane", "fee", "demand"],
-      "expectedOutcome": "Each marker type logs once, causes no related game-state mutation or curb-call cancellation, preserves its frozen-shape version and payload on save, and does not corrupt the save stream.",
+      "requiredVariants": ["lane", "fee", "pending-cooldown-reload"],
+      "expectedOutcome": "Each marker type logs once, causes no related game-state mutation or curb-call cancellation, preserves its frozen-shape version and payload on save, and does not corrupt the save stream. The admission controller clears transient bookkeeping, performs 16 aligned warm-up updates without writes, and does not overwrite a saved cooldown.",
       "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog", "ModdingLog"]
     }
   ]

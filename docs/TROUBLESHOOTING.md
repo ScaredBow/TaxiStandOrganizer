@@ -52,7 +52,7 @@ With **Detailed logging** enabled, activity may also include:
 Taxi curb lanes: protected …, restored …, active …
 Requested vanilla re-planning for … unassigned curb taxi calls after removing their empty markers.
 Updated overload protection at … taxi stands.
-Stand demand flags: cleared …, released … ownership markers; no taxi entities were modified.
+taxi_stand_admission summary held_requests=… watchdog_bypasses=… tracked_requests=… frame=…
 ```
 
 A warning beginning `Ignored an unsupported or malformed ... (schema N)` means the loaded city contains persistent marker state this build cannot safely own. Stop overwriting that save, preserve its current copy and logs, and reload it with the matching or newer Taxi Stand Organizer build that created the marker. This version deliberately leaves the marker and related vanilla state untouched; removing and re-adding the older build is not a migration.
@@ -70,10 +70,10 @@ On load, numeric values are normalized to the same bounds shown in the Options U
 | Enable Taxi Stand Organizer | Master switch; must be on for every behavior feature. |
 | Block curb pickup near stands | Enables stand catchments. Default is on. |
 | Taxi stand catchment (metres) | Default 200 m; valid range is 25–500 m. A parking lane that touches the radius is protected along its full length. |
-| Request re-plan for safe unassigned calls | Removes only a short-lived, unassigned marker on a ready path and requests a vanilla re-plan. Assigned, in-vehicle, pending, and stuck states are left alone. |
+| Request re-plan for safe unassigned calls | Removes only a short-lived, unassigned marker on a ready path and requests a vanilla re-plan. Assigned, queued-for-transport, in-vehicle, pending, and stuck states are left alone. |
 | Experimental crowding price signal | Off by default. Enables a temporary fare signal whose passenger and traffic effects require private testing. Do not combine it with another stand-pricing controller. |
-| Experimental stand-demand gate | Off-by-default supply experiment. Turn it off when another mod controls `TaxiStandFlags.RequireVehicles`. |
-| Managed taxis per stand | Default 4; valid range is 1–20. Counts distinct live taxis represented by the stand route and by still-owned dispatched stand requests; the same taxi counts once across both, and the value is not physical curb capacity. |
+| Experimental stand-admission gate | Off-by-default logical pre-dispatch controller. Turn it off when another mod controls taxi-stand requests, dispatch, or service-request cooldowns. |
+| Managed taxis per stand | Default 4; valid range is 1–20. Counts distinct live inbound taxis represented by the stand route and still-owned dispatched stand requests; the same taxi counts once across both. It is not physical curb capacity. |
 | Soft / full-pressure passenger limits | Defaults are 12 and 30. The fee changes only above the soft limit. |
 | Maximum crowding signal | Default 150%; set to 0 to suppress the price signal while retaining the other features. |
 | Detailed logging | Enable only while diagnosing; it records counts, not a per-citizen trace. |
@@ -90,8 +90,8 @@ To reset suspicious settings, first quit the game and preserve a copy of the mat
 | Calls appear affected beyond the circle | This is expected for a long parking lane whose curve touches the radius: the game stores taxi availability per lane. Reduce the radius or use shorter access-road segments for a sharper boundary. |
 | The stand fee rises | The passenger queue exceeded the soft limit and overload protection is active. Riders may pay the temporary higher fare. Disable that feature or let the queue clear to restore the baseline. |
 | The stand fee does not return | Disable overload protection and run unpaused for several seconds. If it persists, look for a mod that continuously writes taxi-stand fees, then isolate it in a clean playset. |
-| More taxis still arrive after the supply limit | Already-dispatched taxis are intentionally preserved. Capture the live route-vehicle, dispatched-request, and `RequireVehicles` values across at least one 256-frame stand interval. The gate does not stop or redirect an existing taxi. |
-| Passengers wait longer after enabling the supply gate | The configured logical limit may be too low. Increase it or disable the gate, then run through one full stand interval. Record waiting counts; starvation blocks release. |
+| More taxis still arrive after the logical limit | Already-dispatched taxis are intentionally preserved, and the controller deliberately permits the ninth matching opportunity after every eight saturated holds for a continuously pristine request. Capture the stand request/version, `UpdateFrame`, cooldown, logical count, permits, and budget resets across repeated request cycles. The gate does not stop or redirect an existing taxi. |
+| Passengers wait longer after enabling admission | The configured logical limit may be too low. Increase it or disable the gate, then run through repeated request cycles. Record waiting count, oldest wait, cooldown writes, request replacement, periodic permits, and budget resets; periodic retry bounds admission-only suppression but is not proof that starvation cannot occur. |
 | Citizens or taxis appear stuck | Pause new testing, preserve the save and logs, then turn off the master switch and run briefly at 1×. The mod does not delete taxis and should never interrupt an assigned ride; report any counterexample with the full reproduction. |
 | Behavior changes after road or stand edits | Allow the simulation to run so the structural/topology reconciliation completes. If stale behavior remains, toggle the master switch off, wait for restoration, then on and capture detailed logs. |
 | Catchment behavior exists without a taxi depot/Dispatch Center | The source has no depot gate: any active passenger taxi stop can still define protected lanes. Do not infer that requests, fares, or dispatch will work without a live taxi service; record the exact stop state and report unrelated transport changes. |
@@ -103,10 +103,10 @@ Taxi Stand Organizer does not replace a vanilla system and does not use Harmony,
 - replaces `ResidentAISystem`, `RideNeederSystem`, or taxi pathfinding;
 - writes parking-lane taxi availability;
 - continuously changes taxi-stand starting fees;
-- writes `TaxiStandFlags.RequireVehicles`; or
+- writes taxi-stand requests, taxi dispatch/path state, `ServiceRequest.m_Cooldown`, or `SkipCooldown`; or
 - removes taxi `TransportStop` data from custom stops.
 
-Use only one taxi-stand crowding-price feature and one stand-supply controller. In particular, if a version of Realistic Path Finding supplies stand crowding prices, turn off **Experimental crowding price signal** here or disable the equivalent feature there. See [COMPATIBILITY.md](COMPATIBILITY.md) for the compatibility matrix.
+Use only one taxi-stand crowding-price feature and one stand-admission controller. In particular, if a version of Realistic Path Finding supplies stand crowding prices, turn off **Experimental crowding price signal** here or disable the equivalent feature there. See [COMPATIBILITY.md](COMPATIBILITY.md) for the compatibility matrix.
 
 ## Back up, disable, and remove safely
 
@@ -116,7 +116,7 @@ To remove the mod:
 
 1. Load the copied city with Taxi Stand Organizer still enabled.
 2. Open its Options page and turn off **Enable Taxi Stand Organizer**.
-3. Run the simulation unpaused at 1× for at least one 256-frame stand interval. Confirm the stand fee returns to normal and ordinary taxi demand resumes. Valid v1 lane and fee baselines restore while the world is alive; the supply experiment removes its valid v1 ownership marker without setting demand to true and lets vanilla recompute it. If an unsupported/malformed-marker warning appears, stop and use the matching or newer mod version instead of forcing removal.
+3. Run the simulation unpaused at 1× for at least one full request cycle (up to 256 simulation frames). Confirm the stand fee returns to normal and ordinary taxi dispatch resumes. Valid v1 lane and fee baselines restore while the world is alive; the admission controller makes no new cooldown writes after disable and clears only its transient bookkeeping. A residual cooldown is vanilla state and clears at the request's next bucket. If an unsupported/malformed-marker warning appears, stop and use the matching or newer mod version instead of forcing removal.
 4. Save under a new name, quit to desktop, remove the mod from the playset, and restart the game.
 5. Load the newly saved copy and verify taxi behavior before touching the original city.
 

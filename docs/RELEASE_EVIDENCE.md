@@ -178,14 +178,27 @@ the absence of unmanifested files. It establishes internal consistency only.
 
 ## 5. Complete and evaluate the matrix
 
-Copy `evidence/acceptance-matrix.template.json` to a private working location;
-do not edit the source-controlled template. Populate it from the captured
-manifest and the copied-save runs:
+Create a candidate-bound skeleton in an existing private working directory;
+do not edit the source-controlled template:
 
-- exact commit and artifact-set digest;
-- exact game and operator-attested toolchain versions;
+```text
+dotnet run --project tools/TaxiStandOrganizer.ReleaseEvidence/TaxiStandOrganizer.ReleaseEvidence.csproj -c Release -- init-matrix --bundle "<private evidence bundle>" --definition evidence/acceptance-matrix.definition.json --output "<new private matrix results>"
+```
+
+`init-matrix` first verifies the complete bundle, requires the definition's
+SHA-256 to match the definition captured during the build, and refuses links,
+an existing output, or an output inside the bundle. It binds the new document
+to the captured commit, artifact-set digest, game build, and toolchain version;
+copies every required scenario and variant exactly once; and leaves every row
+at `NotRun` with empty tester, timestamp, save-copy ID, evidence, and notes.
+The output parent directory must already exist. Keep this file outside the
+repository and bundle until it has been completed and sanitized.
+
+Populate the private skeleton from the copied-save runs:
+
+- leave the pre-bound candidate fields, scenario IDs, and required variants
+  unchanged;
 - tester, UTC round-trip timestamp, and a non-path save-copy ID;
-- one result for every stable scenario ID and every required variant;
 - `Pass` only for an observed pass; and
 - IDs of the scenario-specific attached runtime evidence that support that
   scenario; and

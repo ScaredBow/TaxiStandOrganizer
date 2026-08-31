@@ -22,15 +22,15 @@ Taxi Stand Organizer does not replace a vanilla simulation system and does not u
 | Writes `ParkingLane.m_TaxiAvailability` | Last writer controls the curb transition | Do not combine until an explicit compatibility rule exists |
 | Changes `TaxiStand.m_StartingFee` occasionally | Detected and adopted as the new baseline; cleanup preserves newer external writes | Normally safe |
 | Changes taxi-stand fees every frame | Two systems may fight over the value | Disable **Experimental crowding price signal** in one mod |
-| Writes `TaxiStandFlags.RequireVehicles` | Two systems can create request churn or make the supply gate ineffective | Disable **Experimental stand-demand gate** in one mod |
+| Writes `TaxiStand.m_TaxiRequest`, `ServiceRequest.m_Cooldown`, `SkipCooldown`, `UpdateFrame`, or taxi dispatch/path components | Two systems can race a next-bucket admission decision or hide an active request from its safety checks | Disable **Experimental stand-admission gate** in one mod until an explicit compatibility rule is tested |
 | Removes `TransportStop`/prefab data from custom stands | Those stands are not recognized | Custom asset author should retain taxi `TransportStopData` |
 
-Realistic Path Finding has its own taxi-stand crowding option in some versions. Use only one crowding-price feature. Likewise, use only one mod that actively controls taxi-stand supply demand.
+Realistic Path Finding has its own taxi-stand crowding option in some versions. Use only one crowding-price feature. Likewise, use only one mod that actively meters stand requests before dispatch.
 
 ## Safe disable and removal
 
 1. Turn off **Enable Taxi Stand Organizer** in Options.
-2. Let the simulation run for at least one 256-frame stand interval. The queue-pressure system restores owned original stand fees, the curb system uses valid v1 ledger state to restore owned lane transitions, and the supply experiment removes valid v1 ownership markers without setting positive demand; vanilla recomputes that flag. If the log reports an unsupported or malformed schema, stop and reload the save with the matching/newer mod instead of forcing removal.
+2. Let the simulation run for at least one full request cycle (up to 256 simulation frames). The queue-pressure system restores owned original stand fees, the curb system uses valid v1 ledger state to restore owned lane transitions, and the admission controller makes no new cooldown writes after disable. It does not reset a residual vanilla cooldown because ownership cannot be proven; vanilla clears a one-tick value at the request's next bucket. If the log reports an unsupported or malformed schema, stop and reload the save with the matching/newer mod instead of forcing removal.
 3. Confirm stand prices and taxi calls behave normally outside/inside the former catchment.
 4. Save, quit, remove the mod from the playset, and reload the save.
 

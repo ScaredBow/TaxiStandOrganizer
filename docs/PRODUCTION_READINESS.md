@@ -9,7 +9,7 @@ Taxi Stand Organizer is **not production-ready yet**. This record separates veri
 | Gate | Evidence | Result |
 |---|---|---|
 | Live target selection | Official 1.6.0f1 patch announcement and 2026-08-30 release review | Current target confirmed; recheck on release day because another patch is upcoming |
-| Pure policy behavior | Release build with warnings as errors and 59 boundary, blocked-repath, settings-normalization, spatial-key, topology-signature, truth-table, malformed-input, frozen-wire, quarantine, ownership-cleanup, rounding, monotonicity, token-correlation, acknowledged recovery, and stand-supply checks | Pass |
+| Pure policy behavior | Release build with warnings as errors and 63 boundary, blocked-repath, settings-normalization, spatial-key, topology-signature, truth-table, malformed-input, frozen-wire, quarantine, ownership-cleanup, rounding, monotonicity, token-correlation, acknowledged recovery, and stand-admission checks | Pass |
 | Source metadata | Four-way version agreement, exact game-version format, required listing fields, repository URL, private access, and validated 950×950 PNG | Pass |
 | Source-package hygiene | Required-file and blocklist checks reject common game binaries, build output, saves, logs, archives, recognized credential patterns, personal home paths, and premature public Paradox access | Pass |
 | Documentation structure | XML/YAML parsing and local Markdown-link verification | Pass |
@@ -20,10 +20,10 @@ Taxi Stand Organizer is **not production-ready yet**. This record separates veri
 
 ## Product-scope blockers
 
-The current 0.1 source implements curb-transition suppression, guarded re-planning of an empty request marker, passenger-demand pressure, and an off-by-default experiment on vanilla stand-demand state. It does **not** yet complete two parts of the requested end state:
+The current 0.1 source implements curb-transition suppression, guarded re-planning of an empty request marker, passenger-demand pressure, and an off-by-default logical pre-dispatch stand-admission controller. It does **not** yet complete two parts of the requested end state:
 
 1. **Guaranteed stand routing.** Removing a curb transition does not bind a citizen to a reachable active taxi stand. Vanilla pathfinding may choose the stand, another transport mode, or a route that walks outside the catchment before requesting a taxi.
-2. **Physical inbound taxi admission control.** The new supply gate clears only `TaxiStandFlags.RequireVehicles` after live stand-managed and dispatched entries reach a configured limit. It does not measure physical berths, meter an approach lane, hold a taxi, or spill taxis to another stand/depot. It may reduce excess dispatch demand, but that effect is not yet proven in-game.
+2. **Physical inbound taxi admission/holding.** The controller can defer a pristine stand request before vanilla dispatch after its logical inbound count reaches a configured limit, but it does not measure physical berths, meter an approach lane, hold an already-dispatched taxi, or spill taxis to another stand/depot. It periodically permits the ninth matching opportunity after eight holds, so it is neither a strict capacity ceiling nor a starvation-free guarantee.
 
 The repository now contains a tested citizen assignment/recovery reducer, but a production implementation still needs a serializable ECS adapter, real pedestrian probes, original-target recovery, and a proven taxi-boarding handoff. Physical vehicle admission additionally needs an authoritative berth/topology source and a safe upstream approach gate. Current evidence does not justify rewriting taxi targets, routes, buffers, or flags to divert vehicles; those actions remain prohibited. See [API_EVIDENCE.md](API_EVIDENCE.md).
 
@@ -31,7 +31,9 @@ The repository now contains a tested citizen assignment/recovery reducer, but a 
 
 - Confirm the source-audited `ParkingLane.m_SecondaryStartNode`, `ParkingLaneFlags.SecondaryStart`, `TimeActionData`, post-import C# 10 override, and net48 record-compiler shim by compiling against the exact installed 1.6.0f1 toolchain. Public generated declarations and captured toolchain properties were used to correct the source, but they do not replace the official build gate.
 - Confirm the source-audited single-registration sequence `ResourceAvailability → catchment reconciliation → ResidentAI → pending-call interception → RideNeeder`, and prove that vanilla's queued graph update completes before the mod's suppression action; observing `appliedResource` every simulation frame still does not prove asynchronous queue order.
-- Prove whether clearing `TaxiStandFlags.RequireVehicles` after `TaxiStandSystem` affects a subsequent vanilla dispatch cycle, survives the end-frame request lifecycle, and avoids request churn or passenger starvation. Do not reorder vanilla `TaxiDispatchSystem` ahead of/behind `TaxiStandSystem` to force this result.
+- Compile and trace the pre-`TaxiDispatchSystem` controller against the installed 1.6.0f1 assemblies: confirm `ServiceRequest.m_Cooldown`, `SkipCooldown`, `UpdateFrame`, and the four-bucket path-submission timing. Prove a cooldown value of one defers exactly one dispatch opportunity without changing vanilla backoff or an active request.
+- Prove the transient deferral map clears across save/reload and city changes, the 16-update post-load/re-enable warm-up makes no cooldown writes, a saved one-tick cooldown clears without the mod overwriting it, disabling stops new writes, and periodic ninth-opportunity retries are observable for a continuously pristine request. This bounds admission-only suppression but does not by itself prove absence of passenger starvation.
+- Prove inactive/unsupported stands (including missing or malformed taxi passenger prefab metadata) fail open, and that replacing or invalidating a tracked request clears its transient budget without touching vanilla request ownership.
 - Replace correctness dependence on the 1,024-frame full reconciliation fallback with authoritative change/event handling for stand, radius, and road changes.
 - Measure and then reduce the main-thread full parking-lane scan using batched/jobified data and a native spatial/dirty-lane index if it causes a hitch.
 - Prove the source-tested v1 wire layouts, unsupported-marker quarantine, lane last-writer guard, and save/downgrade behavior with controlled fixtures through the official toolchain. The portable typed-token tests do not prove the game's serializer or corrupted-save recovery.
