@@ -9,6 +9,15 @@ public readonly record struct TaxiStandNumericSettings(
     int HardQueueLimit,
     int MaximumCrowdingMarkupPercent);
 
+public readonly record struct CatchmentReconcileObservation(
+    bool Initialized,
+    bool SettingsChanged,
+    bool StandTopologyChanged,
+    bool LaneStructureChanged,
+    bool LaneGeometryChanged,
+    bool TaxiAvailabilityPassApplied,
+    bool PeriodicSafetyAuditDue);
+
 /// <summary>
 /// Game-independent policy decisions. Keeping these separate makes the safety
 /// rules testable without a Cities: Skylines II installation.
@@ -136,6 +145,23 @@ public static class TaxiStandPolicy
             && !hasActiveTransportState
             && laneIsSuppressed
             && pathCanReplan;
+    }
+
+    /// <summary>
+    /// Decides whether the parking-lane catchment must be rebuilt. Geometry
+    /// and structure signals are authoritative; the periodic audit remains a
+    /// drift-repair safety net rather than the only detector for road edits.
+    /// </summary>
+    public static bool ShouldReconcileCatchments(
+        in CatchmentReconcileObservation observation)
+    {
+        return !observation.Initialized
+            || observation.SettingsChanged
+            || observation.StandTopologyChanged
+            || observation.LaneStructureChanged
+            || observation.LaneGeometryChanged
+            || observation.TaxiAvailabilityPassApplied
+            || observation.PeriodicSafetyAuditDue;
     }
 
     public static bool ShouldRestoreCrowdingFee(

@@ -13,7 +13,7 @@ All notable changes to Taxi Stand Organizer are documented here. The project fol
 
 ### Changed
 
-- Expanded the portable policy suite from 13 to 63 checks, including complete cancellation truth-table and blocked-repath coverage, supported-radius boundaries, saved-setting normalization, signed spatial-grid keys, order-independent stand signatures, malformed settings, frozen serialized-wire contracts, quarantine and last-writer cleanup, monotonic/bounded fee sweeps, token-correlated stand assignment recovery, acknowledged cleanup/handoff, and conservative stand-admission gating.
+- Expanded the portable policy suite from 13 to 66 checks, including complete cancellation truth-table and blocked-repath coverage, supported-radius boundaries, saved-setting normalization, signed spatial-grid keys, order-independent stand signatures, reconciliation triggers, malformed settings, frozen serialized-wire contracts, quarantine and last-writer cleanup, monotonic/bounded fee sweeps, token-correlated stand assignment recovery, conflicting arrival signals, acknowledged cleanup/handoff, and conservative stand-admission gating.
 - Strengthened CI with warnings-as-errors, formatting verification, read-only permissions, disabled checkout credentials, immutable current action pins, release-metadata and evidence-JSON checks, hidden GitHub YAML parsing, source-package hygiene, and portable release-evidence tests.
 - Added a game-source contract check for official import/language ordering, the net48 record shim, known stale 1.6 member names, namespace-only references, duplicate pending-system registration, disposable-by-reference errors, and Unity source-generator namespace hazards.
 - Made malformed pickup radii fail closed and preserved newer taxi-stand fee writes from other systems during cleanup.
@@ -25,6 +25,8 @@ All notable changes to Taxi Stand Organizer are documented here. The project fol
 
 ### Fixed
 
+- Replaced global structural counters with query-scoped parking-lane change detection, and retained restoration baselines for retries when graph metadata is temporarily unavailable. Recovery records outside the live catchment no longer authorize curb-call cancellation.
+- Made stand invalidation and path failure take precedence over arrival in the inactive assignment policy. Conflicting arrival observations now retain trip ownership and recover instead of authorizing a handoff.
 - Corrected stale 1.6.0f1 parking-lane API names, removed namespace-only assembly references, and stopped passing disposable native-list locals by reference so the official game project is no longer blocked by those source-level compile errors.
 - Pinned C# 10 after the official toolchain imports for file-scoped namespaces and record structs, and added the .NET Framework `IsExternalInit` compiler marker required by record-generated init accessors.
 - Removed duplicate pending-call system registration, made the safety-critical every-frame curb observation cadence explicit, and added a disabled-state fast path that avoids repeated snapshot scans after restoration.

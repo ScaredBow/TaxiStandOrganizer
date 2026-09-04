@@ -8,7 +8,7 @@
     <FileVersion>0.1.0.0</FileVersion>
     <Authors>ScaredBow and Taxi Stand Organizer contributors</Authors>
     <Copyright>Copyright © 2026 ScaredBow and Taxi Stand Organizer contributors</Copyright>
-    <Description>Experimental Cities: Skylines II taxi-stand routing and demand prototype.</Description>
+    <Description>Experimental Cities: Skylines II curb-routing and logical taxi-stand admission prototype.</Description>
     <RepositoryUrl>https://github.com/ScaredBow/TaxiStandOrganizer</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

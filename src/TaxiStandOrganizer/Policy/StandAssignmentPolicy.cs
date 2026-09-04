@@ -574,23 +574,8 @@ public static class StandAssignmentPolicy
         in CitizenStandPolicyConfig config,
         long now)
     {
-        if (observation.TargetReached)
-        {
-            uint token = NextToken(state.OperationToken);
-            CitizenStandState handoff = state with
-            {
-                Phase = CitizenStandPhase.HandoffPending,
-                OperationToken = token,
-                DeadlineTick = AddTicks(now, config.CommitTimeoutTicks),
-            };
-            return new CitizenStandDecision(
-                handoff,
-                CitizenStandCommand.HandOffAtStand,
-                state.TargetStandId,
-                token,
-                CitizenStandDecisionReason.StandReached);
-        }
-
+        // Arrival can be observed on the same update as stand invalidation
+        // or path failure. Recovery must win before authorizing a handoff.
         if (!observation.TargetStillValid)
         {
             return Recover(
@@ -609,6 +594,23 @@ public static class StandAssignmentPolicy
                 config,
                 CitizenStandDecisionReason.PathFailed,
                 clearAppliedPath: true);
+        }
+
+        if (observation.TargetReached)
+        {
+            uint token = NextToken(state.OperationToken);
+            CitizenStandState handoff = state with
+            {
+                Phase = CitizenStandPhase.HandoffPending,
+                OperationToken = token,
+                DeadlineTick = AddTicks(now, config.CommitTimeoutTicks),
+            };
+            return new CitizenStandDecision(
+                handoff,
+                CitizenStandCommand.HandOffAtStand,
+                state.TargetStandId,
+                token,
+                CitizenStandDecisionReason.StandReached);
         }
 
         if (observation.ProgressObserved)

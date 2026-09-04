@@ -14,7 +14,7 @@ Taxi Stand Organizer is an experimental Cities: Skylines II code-mod prototype d
 
 | Check | Status |
 |---|---|
-| Game-independent policy suite | Passing (63/63) |
+| Game-independent policy suite | Passing (66/66) |
 | Release-evidence harness | Portable build, integrity, tamper, privacy, and fail-closed gate checks passing; no Windows candidate captured yet |
 | Source and documentation review | Complete; release-blocking findings documented |
 | GitHub source publication | Public repository and source-verification workflow are live |
@@ -92,6 +92,7 @@ After building, use [docs/TESTING.md](docs/TESTING.md) to test a disposable save
 - [Release checklist](docs/RELEASING.md)
 - [Release-evidence harness](docs/RELEASE_EVIDENCE.md)
 - [Production-readiness record](docs/PRODUCTION_READINESS.md)
+- [Implementation roadmap and proposed acceptance targets](docs/IMPLEMENTATION_ROADMAP.md)
 - [1.6 API evidence and safety decisions](docs/API_EVIDENCE.md)
 - [Contributing](CONTRIBUTING.md)
 - [Support](SUPPORT.md)

@@ -153,6 +153,59 @@ def check_csharp_sources() -> None:
     if "UpdateBefore<CurbsidePickupSuppressionSystem, ResidentAISystem>" not in mod_text:
         fail("CurbsidePickupSuppressionSystem must remain on the pre-ResidentAI side of the handoff.")
 
+    curb_text = (
+        SOURCE_ROOT / "Systems" / "CurbsidePickupSuppressionSystem.cs"
+    ).read_text(encoding="utf-8")
+    curb_policy_text = (SOURCE_ROOT / "Policy" / "TaxiStandPolicy.cs").read_text(
+        encoding="utf-8"
+    )
+    curb_change_contracts = {
+        "_parkingLaneQuery.SetOrderVersionFilter();":
+            "query-scoped structural change filter",
+        "private bool RestoreLane(":
+            "acknowledged lane restoration",
+        "_hasPendingRestoration":
+            "retryable restoration state",
+        "SetChangedVersionFilter(ComponentType.ReadOnly<Curve>())":
+            "Curve changed-version filter",
+        "AddChangedVersionFilter(ComponentType.ReadOnly<Lane>())":
+            "Lane changed-version filter",
+        "return _parkingLaneQuery.CalculateEntityCount() > 0;":
+            "filtered geometry-change observation",
+        "finally\n        {\n            _parkingLaneQuery.ResetFilter();":
+            "unconditional full-query filter reset",
+        "TaxiStandPolicy.ShouldReconcileCatchments(":
+            "pure catchment reconciliation decision",
+        "return TaxiStandPolicy.PackGridCell(x, z);":
+            "signed non-overlapping grid-key helper",
+        "TaxiStandPolicy.AccumulateStandPositionSignature(":
+            "order-independent stand-signature accumulation",
+        "TaxiStandPolicy.FinalizeStandPositionSignature(aggregate, stopPositions.Length)":
+            "stand-signature multiplicity finalization",
+        "if (!TryGetTaxiPathfindData(entity, out PathfindTransportData transportData))":
+            "point-of-use pathfinding-data guard",
+    }
+    for fragment, description in curb_change_contracts.items():
+        if fragment not in curb_text:
+            fail(f"Curb suppression lost its {description}: {fragment}")
+    if "_parkingLaneQuery.GetCombinedComponentOrderVersion(" in curb_text:
+        fail("Global component order counters must not trigger full parking-lane scans.")
+    if "public static bool ShouldReconcileCatchments(" not in curb_policy_text:
+        fail("Curb suppression lost its pure reconciliation policy contract.")
+    curb_policy_contracts = {
+        "return ((long)x << 32) | (uint)z;":
+            "OR-composed signed grid key",
+        "public static ulong AccumulateStandPositionSignature(":
+            "64-bit stand-signature accumulator",
+        "return aggregate + Mix64(positionHash);":
+            "commutative stand-signature combine",
+    }
+    for fragment, description in curb_policy_contracts.items():
+        if fragment not in curb_policy_text:
+            fail(f"Curb policy lost its {description}: {fragment}")
+    if curb_text.count("ResetTrackingForWorldTransition();") < 3:
+        fail("Curb suppression must reset managed entity handles on preload and world-ready transitions.")
+
     admission_registrations = re.findall(
         r"Update(?:After|Before)<TaxiStandDispatchAdmissionSystem\s*,\s*([^>]+)>",
         mod_text,

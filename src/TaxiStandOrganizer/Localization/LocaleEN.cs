@@ -27,7 +27,7 @@ public sealed class LocaleEN : IDictionarySource
             { _setting.GetOptionGroupLocaleID(Setting.DiagnosticsGroup), "Diagnostics" },
 
             { _setting.GetOptionLabelLocaleID(nameof(Setting.Enabled)), "Enable Taxi Stand Organizer" },
-            { _setting.GetOptionDescLocaleID(nameof(Setting.Enabled)), "Master switch. Before uninstalling, turn this off and run unpaused through at least one full taxi-stand update so lane and fee cleanup completes and vanilla can recompute stand demand." },
+            { _setting.GetOptionDescLocaleID(nameof(Setting.Enabled)), "Master switch. Before uninstalling, turn this off and run unpaused through at least one full taxi-dispatch cycle so lane and fee cleanup completes and any residual vanilla cooldown can clear." },
             { _setting.GetOptionLabelLocaleID(nameof(Setting.PreferTaxiStands)), "Block curb pickup near stands" },
             { _setting.GetOptionDescLocaleID(nameof(Setting.PreferTaxiStands)), "Removes curb taxi boarding transitions from entire parking lanes whose curves touch an active passenger taxi-stop catchment. Exact stand boarding is not forced." },
             { _setting.GetOptionLabelLocaleID(nameof(Setting.PickupRadiusMeters)), "Taxi stand catchment (metres)" },

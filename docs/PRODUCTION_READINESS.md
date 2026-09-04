@@ -1,6 +1,6 @@
 # Production-readiness record
 
-Last reviewed: 2026-08-30
+Last reviewed: 2026-09-04
 
 Taxi Stand Organizer is **not production-ready yet**. This record separates verified evidence from required work so a passing portable test cannot be mistaken for a playable release.
 
@@ -9,7 +9,7 @@ Taxi Stand Organizer is **not production-ready yet**. This record separates veri
 | Gate | Evidence | Result |
 |---|---|---|
 | Live target selection | Official 1.6.0f1 patch announcement and 2026-08-30 release review | Current target confirmed; recheck on release day because another patch is upcoming |
-| Pure policy behavior | Release build with warnings as errors and 63 boundary, blocked-repath, settings-normalization, spatial-key, topology-signature, truth-table, malformed-input, frozen-wire, quarantine, ownership-cleanup, rounding, monotonicity, token-correlation, acknowledged recovery, and stand-admission checks | Pass |
+| Pure policy behavior | 66 boundary, blocked-repath, settings-normalization, spatial-key, topology-signature, reconciliation-trigger, truth-table, malformed-input, frozen-wire, quarantine, ownership-cleanup, rounding, monotonicity, token-correlation, conflicting-arrival, acknowledged recovery, and stand-admission checks | Pass for portable policy only |
 | Source metadata | Four-way version agreement, exact game-version format, required listing fields, repository URL, private access, and validated 950×950 PNG | Pass |
 | Source-package hygiene | Required-file and blocklist checks reject common game binaries, build output, saves, logs, archives, recognized credential patterns, personal home paths, and premature public Paradox access | Pass |
 | Documentation structure | XML/YAML parsing and local Markdown-link verification | Pass |
@@ -19,6 +19,10 @@ Taxi Stand Organizer is **not production-ready yet**. This record separates veri
 | GitHub publication | Public repository, protected source workflow, issue templates, and first successful Actions run | Pass for source publication |
 
 ## Product-scope blockers
+
+The [implementation roadmap](IMPLEMENTATION_ROADMAP.md) defines the next playable
+milestones and the missing end-to-end acceptance scenarios. Its measurement
+targets are provisional and are not enforced by the current evidence harness.
 
 The current 0.1 source implements curb-transition suppression, guarded re-planning of an empty request marker, passenger-demand pressure, and an off-by-default logical pre-dispatch stand-admission controller. It does **not** yet complete two parts of the requested end state:
 
@@ -34,10 +38,11 @@ The repository now contains a tested citizen assignment/recovery reducer, but a 
 - Compile and trace the pre-`TaxiDispatchSystem` controller against the installed 1.6.0f1 assemblies: confirm `ServiceRequest.m_Cooldown`, `SkipCooldown`, `UpdateFrame`, and the four-bucket path-submission timing. Prove a cooldown value of one defers exactly one dispatch opportunity without changing vanilla backoff or an active request.
 - Prove the transient deferral map clears across save/reload and city changes, the 16-update post-load/re-enable warm-up makes no cooldown writes, a saved one-tick cooldown clears without the mod overwriting it, disabling stops new writes, and periodic ninth-opportunity retries are observable for a continuously pristine request. This bounds admission-only suppression but does not by itself prove absence of passenger starvation.
 - Prove inactive/unsupported stands (including missing or malformed taxi passenger prefab metadata) fail open, and that replacing or invalidating a tracked request clears its transient budget without touching vanilla request ownership.
-- Replace correctness dependence on the 1,024-frame full reconciliation fallback with authoritative change/event handling for stand, radius, and road changes.
+- Compile and prove immediate reconciliation from current stand/settings changes, query-scoped parking-lane order filtering plus lane count, and `Curve`/`Lane` changed-version filters. Same-count replacements and in-place edits must be detected; unrelated entity churn outside matching chunks must not force full scans. The 1,024-frame reconciliation is now a safety audit rather than the road-edit detector. Measure conservative chunk-filter false positives.
 - Measure and then reduce the main-thread full parking-lane scan using batched/jobified data and a native spatial/dirty-lane index if it causes a hitch.
 - Prove the source-tested v1 wire layouts, unsupported-marker quarantine, lane last-writer guard, and save/downgrade behavior with controlled fixtures through the official toolchain. The portable typed-token tests do not prove the game's serializer or corrupted-save recovery.
-- Treat live-simulation disable/restoration as the primary removal path; unload-time restoration remains a teardown fallback.
+- Prove retained lane baselines survive temporary missing graph metadata and restore successfully after repair. Current live catchment membership must still be required for curb-call cancellation; a pending recovery baseline outside it must not authorize cancellation.
+- Treat live-simulation disable/restoration as the primary removal path; unload-time restoration remains a teardown fallback. Pending recovery is not a cleaned save: do not uninstall until restoration completes and graph behavior is verified.
 
 ## Definition of done
 

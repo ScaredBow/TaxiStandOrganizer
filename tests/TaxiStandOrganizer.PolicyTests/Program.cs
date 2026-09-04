@@ -47,9 +47,12 @@ var tests = new (string Name, Action Run)[]
     ("a pending or stuck path keeps its curb call", () =>
         Equal(false, TaxiStandPolicy.ShouldCancelPendingCurbRide(true, false, false, true, false))),
     ("curb cancellation truth table has exactly one eligible state", VerifyCancellationTruthTable),
+    ("catchment reconciliation reacts to every authoritative change signal", VerifyCatchmentReconcileSignals),
+    ("periodic catchment audit is a safety net rather than a road-edit dependency", VerifyCatchmentReconcileSafetyAudit),
     ("stand selection ignores unreachable, stale, and late routes", VerifyStandSelectionSafety),
     ("stand selection is deterministic and avoids overload when possible", VerifyStandSelectionOrder),
     ("citizen assignment completes probe, atomic commit, walk, and handoff", VerifyCitizenAssignmentLifecycle),
+    ("arrival cannot override target invalidation or path failure", VerifyCitizenArrivalInvalidation),
     ("assigned and in-vehicle citizens remain vanilla-owned", VerifyCitizenOwnershipGuard),
     ("rejected citizen commit probes an alternate stand", VerifyCitizenAlternateRecovery),
     ("late probe and apply results cannot advance current work", VerifyCitizenTokenCorrelation),
@@ -310,6 +313,64 @@ static void VerifyCancellationTruthTable()
     }
 
     Equal(1, eligibleStates);
+}
+
+static void VerifyCatchmentReconcileSignals()
+{
+    Equal(
+        true,
+        TaxiStandPolicy.ShouldReconcileCatchments(new CatchmentReconcileObservation(
+            Initialized: false,
+            SettingsChanged: false,
+            StandTopologyChanged: false,
+            LaneStructureChanged: false,
+            LaneGeometryChanged: false,
+            TaxiAvailabilityPassApplied: false,
+            PeriodicSafetyAuditDue: false)));
+
+    for (int signal = 0; signal < 5; signal++)
+    {
+        var observation = new CatchmentReconcileObservation(
+            Initialized: true,
+            SettingsChanged: signal == 0,
+            StandTopologyChanged: signal == 1,
+            LaneStructureChanged: signal == 2,
+            LaneGeometryChanged: signal == 3,
+            TaxiAvailabilityPassApplied: signal == 4,
+            PeriodicSafetyAuditDue: false);
+        Equal(true, TaxiStandPolicy.ShouldReconcileCatchments(observation));
+    }
+
+    Equal(
+        false,
+        TaxiStandPolicy.ShouldReconcileCatchments(new CatchmentReconcileObservation(
+            Initialized: true,
+            SettingsChanged: false,
+            StandTopologyChanged: false,
+            LaneStructureChanged: false,
+            LaneGeometryChanged: false,
+            TaxiAvailabilityPassApplied: false,
+            PeriodicSafetyAuditDue: false)));
+}
+
+static void VerifyCatchmentReconcileSafetyAudit()
+{
+    var roadEditBeforeAudit = new CatchmentReconcileObservation(
+        Initialized: true,
+        SettingsChanged: false,
+        StandTopologyChanged: false,
+        LaneStructureChanged: false,
+        LaneGeometryChanged: true,
+        TaxiAvailabilityPassApplied: false,
+        PeriodicSafetyAuditDue: false);
+    Equal(true, TaxiStandPolicy.ShouldReconcileCatchments(roadEditBeforeAudit));
+
+    var auditOnly = roadEditBeforeAudit with
+    {
+        LaneGeometryChanged = false,
+        PeriodicSafetyAuditDue = true,
+    };
+    Equal(true, TaxiStandPolicy.ShouldReconcileCatchments(auditOnly));
 }
 
 static void VerifyPersistentSchemaVersion()
@@ -659,6 +720,52 @@ static void VerifyCitizenAssignmentLifecycle()
         config);
     Equal(CitizenStandPhase.Unmanaged, handoff.NextState.Phase);
     Equal(CitizenStandDecisionReason.StandReached, handoff.Reason);
+}
+
+static void VerifyCitizenArrivalInvalidation()
+{
+    CitizenStandState state = CitizenState(
+        CitizenStandPhase.Walking,
+        target: 44,
+        operationToken: 3,
+        deadline: 2_048,
+        ownsCommitted: true);
+
+    foreach (bool targetValid in new[] { false, true })
+    {
+        foreach (bool pathFailed in new[] { false, true })
+        {
+            CitizenStandDecision result = StandAssignmentPolicy.Advance(
+                state,
+                CitizenObservation(now: 100) with
+                {
+                    HasCurbTaxiIntent = false,
+                    TargetReached = true,
+                    TargetStillValid = targetValid,
+                    PathFailed = pathFailed,
+                },
+                Array.Empty<StandRouteOption>(),
+                CitizenStandPolicyConfig.Default);
+
+            bool mayHandOff = targetValid && !pathFailed;
+            Equal(
+                mayHandOff ? CitizenStandCommand.HandOffAtStand : CitizenStandCommand.ClearModPathAndProbe,
+                result.Command);
+            Equal(
+                mayHandOff ? CitizenStandPhase.HandoffPending : CitizenStandPhase.Probing,
+                result.NextState.Phase);
+            Equal(
+                mayHandOff,
+                StandAssignmentPolicy.IsCommandCurrent(
+                    result.NextState, CitizenStandCommand.HandOffAtStand, result.OperationToken));
+            Equal(true, result.NextState.OwnsCommittedTrip);
+            if (!mayHandOff)
+            {
+                Equal((ulong)44, result.NextState.LastFailedStandId);
+                Equal((byte)1, result.NextState.Attempts);
+            }
+        }
+    }
 }
 
 static void VerifyCitizenOwnershipGuard()
