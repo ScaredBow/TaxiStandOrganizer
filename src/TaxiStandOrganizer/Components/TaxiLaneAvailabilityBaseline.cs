@@ -1,4 +1,5 @@
 using Colossal.Serialization.Entities;
+using TaxiStandOrganizer.Policy;
 using Unity.Entities;
 
 namespace TaxiStandOrganizer.Components;
@@ -10,19 +11,32 @@ namespace TaxiStandOrganizer.Components;
 /// </summary>
 public struct TaxiLaneAvailabilityBaseline : IComponentData, ISerializable
 {
-    private const byte CurrentVersion = 1;
-
+    public byte SerializedVersion;
     public ushort OriginalAvailability;
+
+    public static TaxiLaneAvailabilityBaseline Create(ushort originalAvailability)
+    {
+        return new TaxiLaneAvailabilityBaseline
+        {
+            SerializedVersion = PersistentStatePolicy.FrozenWireVersion,
+            OriginalAvailability = originalAvailability,
+        };
+    }
 
     public void Serialize<TWriter>(TWriter writer) where TWriter : IWriter
     {
-        writer.Write(CurrentVersion);
+        writer.Write(SerializedVersion);
         writer.Write(OriginalAvailability);
     }
 
     public void Deserialize<TReader>(TReader reader) where TReader : IReader
     {
-        reader.Read(out byte _);
-        reader.Read(out OriginalAvailability);
+        // This byte+ushort payload is permanently frozen at v1. Unknown
+        // versions consume the same fixed field count and remain quarantined
+        // for a matching/newer mod instead of being laundered back to v1.
+        reader.Read(out byte serializedVersion);
+        reader.Read(out ushort originalAvailability);
+        SerializedVersion = serializedVersion;
+        OriginalAvailability = originalAvailability;
     }
 }

@@ -1,6 +1,6 @@
 # Support
 
-Taxi Stand Organizer is a source-complete experimental prototype intended for private test builds.
+Taxi Stand Organizer is an experimental source prototype intended for private test builds.
 There is no supported public release, help desk, service-level agreement, or
 guaranteed response. Maintainer assistance, compatibility investigation, and
 fixes are provided only when time permits.
@@ -36,9 +36,11 @@ game or Modding Toolchain update requires a rebuild and a new test pass.
    dotnet run --project tests/TaxiStandOrganizer.PolicyTests/TaxiStandOrganizer.PolicyTests.csproj
    ```
 
-7. If removal is the goal, turn off **Enable Taxi Stand Organizer**, let the
-   simulation run for several seconds, verify that lane availability and stand
-   fees restore, save, quit, and only then remove the mod from the playset.
+7. If removal is the goal, turn off **Enable Taxi Stand Organizer** and run
+   unpaused at 1× through at least one full 256-frame taxi-stand interval.
+   Verify that lane availability and stand fees restore and that ordinary
+   vanilla taxi demand resumes, then save, quit, and remove the mod from the
+   playset.
 
 Never test a new simulation mod or removal procedure on the only copy of an
 important city.
@@ -77,12 +79,15 @@ The 0.1 prototype:
 - applies catchments to whole parking lanes, so a long lane touching the radius
   is protected along its full length;
 - uses geometric distance rather than verified pedestrian reachability;
-- shapes stand demand with a fare signal but does not reserve passenger or
-  vehicle capacity;
-- does not create off-street taxi holding areas or meter inbound vehicles; and
+- shapes stand demand with a fare signal and can experimentally defer a
+  pristine stand request at a configured logical inbound count, but does not
+  reserve passenger or physical vehicle capacity;
+- does not create off-street taxi holding areas, meter an approach lane, or
+  redirect inbound vehicles; and
 - can conflict with mods that replace resident/taxi pathfinding, write
-  `ParkingLane.m_TaxiAvailability`, or continuously change
-  `TaxiStand.m_StartingFee`.
+  `ParkingLane.m_TaxiAvailability`, continuously change
+  `TaxiStand.m_StartingFee`, or control taxi-stand requests or service-request
+  cooldowns.
 
 These are design boundaries, not promises for immediate implementation.
 

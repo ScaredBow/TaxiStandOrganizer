@@ -1,0 +1,261 @@
+{
+  "schemaVersion": 1,
+  "requiredEvidenceRoles": [
+    "RuntimeIdentity",
+    "PlayerLog",
+    "ModdingLog",
+    "FerryTerminalMetrics",
+    "TrainTerminusMetrics",
+    "PerformanceMetrics"
+  ],
+  "scenarios": [
+    {
+      "id": "TSO-001",
+      "name": "Citizen inside catchment with no assigned request across path states",
+      "required": true,
+      "requiredVariants": ["ready-path", "pending-path", "stuck-path"],
+      "expectedOutcome": "A ready path loses its empty curb marker and re-plans without a loop; pending or stuck paths remain untouched, produce the bounded diagnostic, and do not become newly stranded by the mod.",
+      "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog", "ModdingLog"]
+    },
+    {
+      "id": "TSO-002",
+      "name": "Citizen inside catchment with a vanilla-owned request or active transport handoff",
+      "required": true,
+      "requiredVariants": ["assigned-request", "waiting-transport", "in-vehicle-transition"],
+      "expectedOutcome": "The assigned request, waiting-transport queue, path, and in-vehicle handoff continue unchanged through boarding and transport.",
+      "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog"]
+    },
+    {
+      "id": "TSO-003",
+      "name": "Citizen outside catchment on a lane that does not cross it",
+      "required": true,
+      "requiredVariants": ["default"],
+      "expectedOutcome": "Vanilla curb pickup remains available and the mod introduces no request or routing change outside the catchment.",
+      "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog"]
+    },
+    {
+      "id": "TSO-004",
+      "name": "Long lane crossing catchment edge",
+      "required": true,
+      "requiredVariants": ["default"],
+      "expectedOutcome": "The whole crossing lane is protected so no curb pickup point remains inside the configured stand radius.",
+      "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog"]
+    },
+    {
+      "id": "TSO-005",
+      "name": "Stand embedded in Ferry Terminal",
+      "required": true,
+      "requiredVariants": ["default"],
+      "expectedOutcome": "The embedded stand is detected, nearby curb transitions remain protected, and the recorded Ferry Terminal arrival wave clears without a new access-road gridlock.",
+      "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog", "FerryTerminalMetrics"]
+    },
+    {
+      "id": "TSO-006",
+      "name": "Stand embedded in Train Terminus",
+      "required": true,
+      "requiredVariants": ["default"],
+      "expectedOutcome": "The embedded stand is detected, nearby curb transitions remain protected, and the recorded Train Terminus arrival wave clears without a new access-road gridlock.",
+      "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog", "TrainTerminusMetrics"]
+    },
+    {
+      "id": "TSO-007",
+      "name": "Several stands overlap",
+      "required": true,
+      "requiredVariants": ["default"],
+      "expectedOutcome": "Each affected curb transition is suppressed once and overlapping catchments do not create duplicate work or a repeated request loop.",
+      "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog"]
+    },
+    {
+      "id": "TSO-008",
+      "name": "Stand deleted while game runs",
+      "required": true,
+      "requiredVariants": ["default"],
+      "expectedOutcome": "The deleted stand's catchment disappears on reconciliation, surviving stands continue normally, and no stale entity or simulation error remains.",
+      "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog", "ModdingLog"]
+    },
+    {
+      "id": "TSO-009",
+      "name": "Stand or radius changes during an unassigned-call handoff window",
+      "required": true,
+      "requiredVariants": ["default"],
+      "expectedOutcome": "Catchment membership is authoritative before request consumption, so every ready-path call is intercepted and no citizen is cancelled using stale membership; pending or stuck paths follow the documented fail-open rule.",
+      "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog", "ModdingLog"]
+    },
+    {
+      "id": "TSO-010",
+      "name": "Repeated vanilla taxi-availability refresh cycles",
+      "required": true,
+      "requiredVariants": ["default"],
+      "expectedOutcome": "Protected curb transitions remain suppressed after every vanilla refresh while lanes outside all catchments retain vanilla state.",
+      "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog", "ModdingLog"]
+    },
+    {
+      "id": "TSO-011",
+      "name": "Queue below soft limit",
+      "required": true,
+      "requiredVariants": ["default"],
+      "expectedOutcome": "The taxi stand starting fee remains exactly at its captured baseline below the soft queue limit.",
+      "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog"]
+    },
+    {
+      "id": "TSO-012",
+      "name": "Queue halfway to hard limit",
+      "required": true,
+      "requiredVariants": ["default"],
+      "expectedOutcome": "The fee signal is approximately halfway between baseline and the configured maximum markup, subject only to documented integer rounding.",
+      "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog"]
+    },
+    {
+      "id": "TSO-013",
+      "name": "Queue at or above hard limit",
+      "required": true,
+      "requiredVariants": ["default"],
+      "expectedOutcome": "The fee signal is capped at the configured maximum and repeated updates never compound the markup.",
+      "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog"]
+    },
+    {
+      "id": "TSO-014",
+      "name": "Queue clears",
+      "required": true,
+      "requiredVariants": ["default"],
+      "expectedOutcome": "When pressure clears, the guarded original taxi stand fee is restored exactly.",
+      "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog"]
+    },
+    {
+      "id": "TSO-015",
+      "name": "Logical inbound count below the configured limit at the stand request's next dispatch bucket",
+      "required": true,
+      "requiredVariants": ["default"],
+      "expectedOutcome": "The pristine stand request remains eligible for normal vanilla dispatch; the controller writes no cooldown and makes no active-trip mutation.",
+      "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog"]
+    },
+    {
+      "id": "TSO-016",
+      "name": "Logical inbound count exactly at or above the configured limit at the next dispatch bucket",
+      "required": true,
+      "requiredVariants": ["default"],
+      "expectedOutcome": "The controller writes ServiceRequest cooldown 1 only from zero; vanilla skips that bucket, decrements it back to zero, and no taxi, route, path, target, or dispatch buffer is rewritten.",
+      "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog", "ModdingLog"]
+    },
+    {
+      "id": "TSO-017",
+      "name": "Stand already over configured limit",
+      "required": true,
+      "requiredVariants": ["default"],
+      "expectedOutcome": "Existing dispatched, arriving, boarding, occupied, and returning taxis continue unchanged even when the stand is already above the configured limit.",
+      "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog"]
+    },
+    {
+      "id": "TSO-018",
+      "name": "Admission gate disabled while a one-tick hold is pending",
+      "required": true,
+      "requiredVariants": ["default"],
+      "expectedOutcome": "The controller stops writing holds immediately, drops only transient bookkeeping, and does not reset a cooldown whose ownership it cannot prove; vanilla clears any residual one-tick cooldown at the request's next bucket.",
+      "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog", "ModdingLog"]
+    },
+    {
+      "id": "TSO-019",
+      "name": "Continuous saturation across repeated matching dispatch opportunities",
+      "required": true,
+      "requiredVariants": ["default"],
+      "expectedOutcome": "For a continuously pristine eligible request, exactly eight matching-bucket deferrals occur, the ninth is permitted, the deferral budget resets, and the cycle repeats while saturation remains. Replacement, death, dispatch, or path ownership clears transient state; a vanilla cooldown or other bucket only pauses the budget. This bounds admission-only suppression but does not itself prove passengers are starvation-free.",
+      "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog"]
+    },
+    {
+      "id": "TSO-020",
+      "name": "Master switch turned off",
+      "required": true,
+      "requiredVariants": ["default"],
+      "expectedOutcome": "Guarded fee and curb baselines restore. The admission controller stops writes and drops only transient bookkeeping without changing active taxis or requests; vanilla resumes normal operation.",
+      "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog", "ModdingLog"]
+    },
+    {
+      "id": "TSO-021",
+      "name": "Save and reload with protected curb lanes, then disable immediately",
+      "required": true,
+      "requiredVariants": ["default"],
+      "expectedOutcome": "Serialized lane baselines restore immediately on disable without waiting for a later vanilla taxi availability refresh.",
+      "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog", "ModdingLog"]
+    },
+    {
+      "id": "TSO-022",
+      "name": "Load a different city in the same session",
+      "required": true,
+      "requiredVariants": ["default"],
+      "expectedOutcome": "No protected lane state, baseline, marker, or entity handle carries into the subsequently loaded city.",
+      "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog", "ModdingLog"]
+    },
+    {
+      "id": "TSO-023",
+      "name": "Redraw a road without changing total lane count",
+      "required": true,
+      "requiredVariants": ["default"],
+      "expectedOutcome": "An observed structural change triggers immediate reconciliation, or the bounded 1,024-frame fallback detects an in-place curve edit; no stale catchment remains after that bound.",
+      "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog", "ModdingLog"]
+    },
+    {
+      "id": "TSO-024",
+      "name": "Save and reload under pressure",
+      "required": true,
+      "requiredVariants": ["default"],
+      "expectedOutcome": "The captured baseline remains stable across save and reload, the fee does not compound, and no serialization error is logged.",
+      "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog", "ModdingLog"]
+    },
+    {
+      "id": "TSO-025",
+      "name": "Simulation at 1x, 2x, and 4x",
+      "required": true,
+      "requiredVariants": ["1x", "2x", "4x"],
+      "expectedOutcome": "At every required simulation speed there are no stranded passengers, duplicate requests, or sustained timing regressions outside the recorded tolerance.",
+      "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog", "PerformanceMetrics"]
+    },
+    {
+      "id": "TSO-026",
+      "name": "Citizen re-plans after game trip and pathfinding limit changes",
+      "required": true,
+      "requiredVariants": ["default"],
+      "expectedOutcome": "The citizen does not enter a repeated cancellation loop and reaches a stand, selects another mode, or continues another valid trip.",
+      "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog"]
+    },
+    {
+      "id": "TSO-027",
+      "name": "Taxi route encounters legal and illegal U-turn opportunities",
+      "required": true,
+      "requiredVariants": ["default"],
+      "expectedOutcome": "The mod introduces no new U-turn loop, illegal maneuver, or terminal access-road blockage.",
+      "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog"]
+    },
+    {
+      "id": "TSO-028",
+      "name": "No taxi depot or Dispatch Center while an active passenger taxi stop remains",
+      "required": true,
+      "requiredVariants": ["default"],
+      "expectedOutcome": "The active stop may still define protected lanes because the source has no depot gate; the simulation remains stable, unrelated transport is unchanged, and no working request, fare, or dispatch behavior is inferred without live taxi service.",
+      "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog", "ModdingLog"]
+    },
+    {
+      "id": "TSO-029",
+      "name": "Custom stand with missing or malformed taxi passenger prefab data",
+      "required": true,
+      "requiredVariants": ["default"],
+      "expectedOutcome": "Catchment discovery and admission fail open for the unsupported stand without a simulation exception; supported taxi stops and unrelated transport remain stable. This requires runtime proof.",
+      "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog"]
+    },
+    {
+      "id": "TSO-030",
+      "name": "Large-city performance sample before and after enabling",
+      "required": true,
+      "requiredVariants": ["default"],
+      "expectedOutcome": "The before-and-after sample shows no sustained simulation slowdown or visible reconciliation hitch outside the recorded measurement tolerance.",
+      "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog", "PerformanceMetrics"]
+    },
+    {
+      "id": "TSO-031",
+      "name": "Frozen-shape unsupported-version and malformed-v1 lane/fee markers plus pending service-request cooldown reload",
+      "required": true,
+      "requiredVariants": ["lane", "fee", "pending-cooldown-reload"],
+      "expectedOutcome": "Each marker type logs once, causes no related game-state mutation or curb-call cancellation, preserves its frozen-shape version and payload on save, and does not corrupt the save stream. The admission controller clears transient bookkeeping, performs 16 aligned warm-up updates without writes, and does not overwrite a saved cooldown.",
+      "requiredEvidenceRoles": ["RuntimeIdentity", "PlayerLog", "ModdingLog"]
+    }
+  ]
+}

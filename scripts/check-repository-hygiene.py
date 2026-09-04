@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import sys
@@ -28,10 +29,12 @@ REQUIRED_FILES = {
     "SECURITY.md",
     "SUPPORT.md",
     "docs/ARTWORK.md",
+    "docs/API_EVIDENCE.md",
     "docs/BUILDING.md",
     "docs/COMPATIBILITY.md",
     "docs/DESIGN.md",
     "docs/PRODUCTION_READINESS.md",
+    "docs/RELEASE_EVIDENCE.md",
     "docs/RELEASING.md",
     "docs/TESTING.md",
     "docs/TROUBLESHOOTING.md",
@@ -39,7 +42,14 @@ REQUIRED_FILES = {
     "scripts/check-metadata.py",
     "scripts/check-metadata.sh",
     "scripts/check-repository-hygiene.py",
+    "evidence/acceptance-matrix.definition.json",
+    "evidence/acceptance-matrix.schema.json",
+    "evidence/acceptance-matrix.template.json",
     "src/TaxiStandOrganizer/Properties/PublishConfiguration.xml",
+    "tests/TaxiStandOrganizer.ReleaseEvidence.Tests/Program.cs",
+    "tests/TaxiStandOrganizer.ReleaseEvidence.Tests/TaxiStandOrganizer.ReleaseEvidence.Tests.csproj",
+    "tools/TaxiStandOrganizer.ReleaseEvidence/Program.cs",
+    "tools/TaxiStandOrganizer.ReleaseEvidence/TaxiStandOrganizer.ReleaseEvidence.csproj",
 }
 FORBIDDEN_DIRECTORIES = {"bin", "obj", ".vs", "artifacts", "TestResults", "coverage"}
 FORBIDDEN_SUFFIXES = {
@@ -102,10 +112,63 @@ def repository_files() -> list[str]:
     return tracked + untracked
 
 
+def reject_duplicate_json_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate key {key!r}")
+        result[key] = value
+    return result
+
+
+def validate_evidence_json(errors: list[str]) -> int:
+    paths = sorted((REPOSITORY_ROOT / "evidence").rglob("*.json"))
+    if not paths:
+        errors.append("no structured evidence JSON files were found")
+        return 0
+
+    documents: dict[str, object] = {}
+    for path in paths:
+        relative = path.relative_to(REPOSITORY_ROOT / "evidence").as_posix()
+        try:
+            documents[relative] = json.loads(
+                path.read_text(encoding="utf-8"),
+                object_pairs_hook=reject_duplicate_json_keys,
+            )
+        except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exception:
+            errors.append(f"invalid structured evidence JSON in {relative}: {exception}")
+
+    definition = documents.get("acceptance-matrix.definition.json")
+    template = documents.get("acceptance-matrix.template.json")
+    if not isinstance(definition, dict) or not isinstance(template, dict):
+        return len(paths)
+
+    scenarios = definition.get("scenarios")
+    results = template.get("results")
+    if not isinstance(scenarios, list) or not isinstance(results, list):
+        errors.append("acceptance matrix definition and template must contain list-valued scenarios/results")
+        return len(paths)
+
+    definition_ids = [entry.get("id") for entry in scenarios if isinstance(entry, dict)]
+    result_ids = [entry.get("id") for entry in results if isinstance(entry, dict)]
+    if len(definition_ids) != len(scenarios) or len(set(definition_ids)) != len(definition_ids):
+        errors.append("acceptance matrix definition has a missing or duplicate stable scenario ID")
+    if definition_ids != result_ids:
+        errors.append("acceptance matrix template IDs/order do not exactly match the definition")
+    if any(
+        not isinstance(entry, dict) or entry.get("status") != "NotRun"
+        for entry in results
+    ):
+        errors.append("source-controlled acceptance matrix template must keep every result at NotRun")
+
+    return len(paths)
+
+
 def main() -> None:
     files = repository_files()
     file_set = set(files)
     errors: list[str] = []
+    evidence_json_count = validate_evidence_json(errors)
 
     missing = sorted(REQUIRED_FILES - file_set)
     if missing:
@@ -158,6 +221,7 @@ def main() -> None:
 
     print(
         f"Repository hygiene passed for {len(files)} source files; "
+        f"validated {evidence_json_count} structured evidence JSON files; "
         "no prohibited artifact classes, recognized credential patterns, "
         "or personal home paths found."
     )

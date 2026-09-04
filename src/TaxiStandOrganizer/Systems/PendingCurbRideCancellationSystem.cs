@@ -1,4 +1,6 @@
+using Colossal.Serialization.Entities;
 using Game;
+using Game.Citizens;
 using Game.Common;
 using Game.Creatures;
 using Game.Pathfind;
@@ -21,6 +23,7 @@ public partial class PendingCurbRideCancellationSystem : GameSystemBase
 {
     private EntityQuery _pendingRideQuery;
     private CurbsidePickupSuppressionSystem _curbsidePickupSuppressionSystem = null!;
+    private bool _hasLoggedBlockedRepath;
 
     protected override void OnCreate()
     {
@@ -36,16 +39,24 @@ public partial class PendingCurbRideCancellationSystem : GameSystemBase
                 ComponentType.ReadWrite<RideNeeder>(),
                 ComponentType.ReadWrite<HumanCurrentLane>(),
                 ComponentType.ReadWrite<PathOwner>(),
+                ComponentType.ReadOnly<Resident>(),
             },
             None = new[]
             {
                 ComponentType.ReadOnly<Deleted>(),
                 ComponentType.ReadOnly<Destroyed>(),
+                ComponentType.ReadOnly<CurrentVehicle>(),
                 ComponentType.ReadOnly<Temp>(),
             },
         });
 
         RequireForUpdate(_pendingRideQuery);
+    }
+
+    protected override void OnGamePreload(Purpose purpose, GameMode mode)
+    {
+        base.OnGamePreload(purpose, mode);
+        _hasLoggedBlockedRepath = false;
     }
 
     protected override void OnUpdate()
@@ -70,14 +81,18 @@ public partial class PendingCurbRideCancellationSystem : GameSystemBase
         Dependency.Complete();
 
         using NativeArray<Entity> citizens = _pendingRideQuery.ToEntityArray(Allocator.Temp);
-        int replanCount = 0;
+        int replanRequestCount = 0;
 
         for (int i = 0; i < citizens.Length; i++)
         {
             Entity citizen = citizens[i];
             RideNeeder rideNeeder = EntityManager.GetComponentData<RideNeeder>(citizen);
             bool hasAssignedRequest = rideNeeder.m_RideRequest != Entity.Null;
+            Resident resident = EntityManager.GetComponentData<Resident>(citizen);
+            bool hasActiveTransportState =
+                (resident.m_Flags & (ResidentFlags.InVehicle | ResidentFlags.WaitingTransport)) != 0;
             HumanCurrentLane currentLane = EntityManager.GetComponentData<HumanCurrentLane>(citizen);
+            PathOwner pathOwner = EntityManager.GetComponentData<PathOwner>(citizen);
             const CreatureLaneFlags requiredPickupFlags = CreatureLaneFlags.ParkingSpace | CreatureLaneFlags.Taxi;
             if ((currentLane.m_Flags & requiredPickupFlags) != requiredPickupFlags)
             {
@@ -86,10 +101,27 @@ public partial class PendingCurbRideCancellationSystem : GameSystemBase
 
             bool laneIsSuppressed =
                 _curbsidePickupSuppressionSystem.IsLaneSuppressed(currentLane.m_Lane);
+            bool pathCanReplan =
+                (pathOwner.m_State & (PathFlags.Pending | PathFlags.Stuck)) == 0;
+            if (!hasAssignedRequest
+                && laneIsSuppressed
+                && !pathCanReplan
+                && !hasActiveTransportState
+                && setting.DiagnosticLogging
+                && !_hasLoggedBlockedRepath)
+            {
+                _hasLoggedBlockedRepath = true;
+                Mod.Log.Warn(
+                    "Left an empty curb call unchanged because its path was pending or stuck; "
+                    + "forcing Obsolete would not trigger a safe vanilla re-plan.");
+            }
+
             if (!TaxiStandPolicy.ShouldCancelPendingCurbRide(
                     enabled,
                     hasAssignedRequest,
-                    laneIsSuppressed))
+                    hasActiveTransportState,
+                    laneIsSuppressed,
+                    pathCanReplan))
             {
                 continue;
             }
@@ -97,18 +129,19 @@ public partial class PendingCurbRideCancellationSystem : GameSystemBase
             currentLane.m_Flags &= ~(CreatureLaneFlags.ParkingSpace | CreatureLaneFlags.Taxi);
             EntityManager.SetComponentData(citizen, currentLane);
 
-            PathOwner pathOwner = EntityManager.GetComponentData<PathOwner>(citizen);
             pathOwner.m_State &= ~PathFlags.Failed;
             pathOwner.m_State |= PathFlags.Obsolete;
             EntityManager.SetComponentData(citizen, pathOwner);
 
             EntityManager.RemoveComponent<RideNeeder>(citizen);
-            replanCount++;
+            replanRequestCount++;
         }
 
-        if (setting.DiagnosticLogging && replanCount > 0)
+        if (setting.DiagnosticLogging && replanRequestCount > 0)
         {
-            Mod.Log.Info($"Re-planned {replanCount} unassigned curb taxi calls toward stand-aware paths.");
+            Mod.Log.Info(
+                $"Requested vanilla re-planning for {replanRequestCount} unassigned curb taxi calls "
+                + "after removing their empty markers.");
         }
     }
 }

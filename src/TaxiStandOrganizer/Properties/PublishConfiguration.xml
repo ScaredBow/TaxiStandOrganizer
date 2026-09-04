@@ -2,9 +2,9 @@
   <!-- Populated by Paradox Mods after the first private upload. -->
   <ModId Value="" />
   <DisplayName Value="Taxi Stand Organizer" />
-  <ShortDescription Value="Designed to block nearby curb taxi calls and reduce taxi demand at overloaded transport hubs." />
+  <ShortDescription Value="Private prototype for suppressing curb boarding near taxi stands and testing bounded hotspot signals." />
   <LongDescription>
-Taxi Stand Organizer is designed to prevent new curbside taxi calls near taxi stands, allowing citizens to re-plan toward the organized stand or another transport mode. The source includes guarded handling for unassigned calls and optional passenger-queue pressure relief for busy ferry and train terminals. Its systems are designed to leave assigned taxi trips unchanged and never delete taxis. Version 0.1 is an experimental source prototype intended for private testing after an official-toolchain build.
+Taxi Stand Organizer is an experimental private-test source prototype. It removes curb taxi boarding transitions from parking lanes whose curves touch an active passenger taxi-stop catchment. For an unassigned ready-path handoff, it removes the empty curb marker so vanilla can re-plan; assigned, waiting-for-transport, in-vehicle, pending, and stuck states remain untouched. Vanilla may choose a stand or another mode, but exact stand boarding is not forced. The passenger-queue price signal and logical pre-dispatch stand-admission gate are both off by default because their downstream traffic effects are unproven. The admission gate periodically permits a saturated request and does not measure physical berth capacity. The mod never deletes or redirects taxis. Version 0.1 requires an official-toolchain build and the complete copied-save acceptance matrix before any playable release.
   </LongDescription>
   <Thumbnail Value="Properties/Thumbnail.png" />
   <Tag Value="Code Mod" />

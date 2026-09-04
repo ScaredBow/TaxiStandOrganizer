@@ -41,15 +41,42 @@ public sealed class Setting : ModSetting
     [SettingsUISection(MainSection, PressureGroup)]
     public bool QueuePressureEnabled { get; set; }
 
-    [SettingsUISlider(min = 1, max = 100, step = 1, scalarMultiplier = 1, unit = Unit.kInteger)]
+    [SettingsUISection(MainSection, PressureGroup)]
+    public bool StandAdmissionEnabled { get; set; }
+
+    [SettingsUISlider(
+        min = TaxiStandAdmissionPolicy.MinimumManagedTaxiLimit,
+        max = TaxiStandAdmissionPolicy.MaximumManagedTaxiLimit,
+        step = 1,
+        scalarMultiplier = 1,
+        unit = Unit.kInteger)]
+    [SettingsUISection(MainSection, PressureGroup)]
+    public int MaximumManagedTaxisPerStand { get; set; }
+
+    [SettingsUISlider(
+        min = TaxiStandPolicy.MinimumSoftQueueLimit,
+        max = TaxiStandPolicy.MaximumSoftQueueLimit,
+        step = 1,
+        scalarMultiplier = 1,
+        unit = Unit.kInteger)]
     [SettingsUISection(MainSection, PressureGroup)]
     public int SoftQueueLimit { get; set; }
 
-    [SettingsUISlider(min = 2, max = 200, step = 1, scalarMultiplier = 1, unit = Unit.kInteger)]
+    [SettingsUISlider(
+        min = TaxiStandPolicy.MinimumHardQueueLimit,
+        max = TaxiStandPolicy.MaximumHardQueueLimit,
+        step = 1,
+        scalarMultiplier = 1,
+        unit = Unit.kInteger)]
     [SettingsUISection(MainSection, PressureGroup)]
     public int HardQueueLimit { get; set; }
 
-    [SettingsUISlider(min = 0, max = 400, step = 25, scalarMultiplier = 1, unit = Unit.kPercentage)]
+    [SettingsUISlider(
+        min = TaxiStandPolicy.MinimumCrowdingMarkupPercent,
+        max = TaxiStandPolicy.MaximumCrowdingMarkupPercent,
+        step = 25,
+        scalarMultiplier = 1,
+        unit = Unit.kPercentage)]
     [SettingsUISection(MainSection, PressureGroup)]
     public int MaximumCrowdingMarkupPercent { get; set; }
 
@@ -63,11 +90,44 @@ public sealed class Setting : ModSetting
         PickupRadiusMeters = 200;
         CancelPendingCurbCalls = true;
 
-        QueuePressureEnabled = true;
+        // Both hotspot signals remain opt-in until exact 1.6.0f1 ordering,
+        // passenger response, and terminal behavior pass the official-
+        // toolchain and copied-save acceptance gates.
+        QueuePressureEnabled = false;
+        StandAdmissionEnabled = false;
+        MaximumManagedTaxisPerStand = 4;
         SoftQueueLimit = 12;
         HardQueueLimit = 30;
         MaximumCrowdingMarkupPercent = 150;
 
         DiagnosticLogging = false;
+    }
+
+    /// <summary>
+    /// Applies the options UI's numeric invariants after deserialization. A
+    /// hand-edited, truncated, or version-skewed settings asset must not drive
+    /// unbounded simulation values.
+    /// </summary>
+    public bool NormalizeLoadedValues()
+    {
+        TaxiStandNumericSettings normalized = TaxiStandPolicy.NormalizeNumericSettings(
+            PickupRadiusMeters,
+            MaximumManagedTaxisPerStand,
+            SoftQueueLimit,
+            HardQueueLimit,
+            MaximumCrowdingMarkupPercent);
+
+        bool changed = PickupRadiusMeters != normalized.PickupRadiusMeters
+            || MaximumManagedTaxisPerStand != normalized.MaximumManagedTaxisPerStand
+            || SoftQueueLimit != normalized.SoftQueueLimit
+            || HardQueueLimit != normalized.HardQueueLimit
+            || MaximumCrowdingMarkupPercent != normalized.MaximumCrowdingMarkupPercent;
+
+        PickupRadiusMeters = normalized.PickupRadiusMeters;
+        MaximumManagedTaxisPerStand = normalized.MaximumManagedTaxisPerStand;
+        SoftQueueLimit = normalized.SoftQueueLimit;
+        HardQueueLimit = normalized.HardQueueLimit;
+        MaximumCrowdingMarkupPercent = normalized.MaximumCrowdingMarkupPercent;
+        return changed;
     }
 }
